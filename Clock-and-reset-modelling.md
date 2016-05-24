@@ -204,7 +204,7 @@ unsafeSynchronizer :: forall (clk1 :: Clock) (clk2 :: Clock) a nm1 r1 nm2 r2 .
                    -> Signal clk2 a
 ```
 
-Now, the reason we use explicit forall, is so that we have full control in which order types can be applied using visible type applications we can then simply write:
+Now, the reason we use explicit forall, is so that we have full control in which order types can be applied using visible type applications. So we can then simply write using `-XTypeApplications`:
 
 ```haskell
 unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAClock a
