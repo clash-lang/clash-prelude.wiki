@@ -36,6 +36,7 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
   * Related: reset signals cannot be separately connected from clock signals. 
 * There is no support for gated clocks.
 * PLLs, and other clock sources, cannot be specified as normal primitives, which lead to the need to update the [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) to support things like PLLs with differential inputs: https://github.com/clash-lang/clash-prelude/commit/4ba0d55912429ac2f95367c8710dad082985f4ff#diff-bd030b0acb573174890730e856b38bb4
+  * Related: reset synchronisers cannot be defined at all (they are currently derived by the CLaSH compiler).
 * There is no way to specify the reset behaviour of the memory primitives (active-high vs active-low, synchronous vs asynchronous, etc.)
   * Related: Memory elements cannot be reset within CLaSH using their reset ports, i.e., in order to have a memory component with a synchronous reset, a user would have to write something like:
     
@@ -45,4 +46,20 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
     ```
 
     Thus creating extra logic in terms of `mux`, instead of being able to use the reset logic already available in the `register` primitive.
-*  
+* Memory primitives with no reset, such as [blockRam](https://github.com/clash-lang/clash-prelude/blob/f5f870c0f9b8328613e1aac9d729b870a7ae7f2c/src/CLaSH/Prelude/BlockRam.hs#L527), have their memory content initialised to `undefined`. The problem with `undefined` is that evaluating it leads to `Error: undefined`. I would be nice to have an explicit undefined, i.e.:
+
+  ```haskell
+  newtype X a = X {unX :: Maybe a}
+    deriving (Eq,Ord,Num,Functor,etc.)
+
+  fromX :: X a -> a
+  fromX = fromJust . unX
+  ```
+
+  where the CLaSH compiler, considers `X` as a "transparant" type-constructor: the resulting HDL does not get the extra tag-bit for the `Maybe`.
+
+  The output of these reset-less memory primitives would then be `Signal clk (X a)` to indicate that the output is potentially undefined.
+* In simulation, all clock domains appear to exit reset at the same time. However, when `TopEntity` annotations and `ClockSource`s are used, CLaSH adds reset-synchronisers for every domain. This means that components in a fast clock domain exit their reset state faster that components in a slow clock domain. Hence there is a simulation/synthesis mismatch for the reset behaviour of multiple clock domains.
+
+  Also, every clock domain get completely separate reset synchronisers, where in some situations chained reset synchronisers might be preferable.
+* _feel free to add more problems with the clock/reset situation here_ 
