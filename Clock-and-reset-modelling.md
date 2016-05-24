@@ -32,4 +32,5 @@ Lastly, for the purpose of synthesis, we use [TopEntity](https://github.com/clas
 
 ## Improving the CLaSH 0.6 clock/reset situation
 The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat organically, without too much planning. This has led to some deficiencies, and "missing" features, which are given below in random order:
-* Clock signals and reset pins cannot be mapped to specifically named pins (See https://github.com/clash-lang/clash-compiler/issues/145)
+* Clock signals and reset pins cannot be mapped to specifically named pins using [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotations (See https://github.com/clash-lang/clash-compiler/issues/145).
+* There is no support for gated clocks.
