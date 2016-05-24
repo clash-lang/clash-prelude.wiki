@@ -277,3 +277,4 @@ Now, there a some potential pitfalls with explicit reset-lines:
       * They introduce propagation delays in the data-paths
       * They need an active flank of the clock to bring a memory element in a known reset state, and so do not play well with clock gating.
 
+__I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`.__
