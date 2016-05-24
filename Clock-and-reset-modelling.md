@@ -37,6 +37,7 @@ So how does clock routing work if the `register` primitive does not use its _sin
 
 Lastly, for the purpose of synthesis, we use [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotation pragmas, specifically, the [ClockSource](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L221), to tell the CLaSH compiler, whether, and if so, what component it should use to generate a clock signal. Additionally, if we use a [ClockSource](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L221), we expect this clock-source to have a port indicating whether generated clock is stable, and attach the reset-signal corresponding to clock to this _lock/stable_ output-port.
 
+***
 ### 1.1 Improving the CLaSH 0.6 clock/reset situation
 The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat organically, without too much planning. This has led to some deficiencies, and "missing" features, which are given below in random order:
 * Clock signals and reset pins cannot be mapped to specifically named pins using [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotations (See https://github.com/clash-lang/clash-compiler/issues/145).
@@ -253,6 +254,9 @@ The deficiencies of 0.6 that haven't been dealt with so far are all related to e
   This means that components in a fast clock domain exit their reset state faster that components in a slow clock domain. 
   Hence there is a simulation/synthesis mismatch for the reset behaviour of multiple clock domains.
   Also, every clock domain get completely separate reset synchronisers, where in some situations chained reset synchronisers might be preferable.
+
+***
+### 2.3.1 Pitfalls 
 
 Now, there a some potential pitfalls with explicit reset-lines:
 * Until now, time step 0 (zero), has always been defined as the clock cycle on which the component comes out of reset. However, with user-controllable resets, it is not like we are "resetting time", whenever the reset is asserted. Consequently, there are two options:
