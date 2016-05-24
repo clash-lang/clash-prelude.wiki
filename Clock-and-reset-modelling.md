@@ -10,6 +10,9 @@ data Signal (clk :: Clock) a = a :- Signal clk a
 instance Function (Signal clk) where ...
 instance Applicative (Signal clk) where ...
 instance Show a => Show (Signal clk a) where ...
+
+mux :: Signal clk Bool -> Signal clk a -> Signal clk a -> Signal clk a
+mux = liftA3 (\b t f -> if b then t else f)
 ```
 
 The most basic memory primitive is `register`, which gets a _singleton_ clock, and a reset value:
@@ -34,7 +37,7 @@ So how does clock routing work if the `register` primitive does not use its _sin
 
 Lastly, for the purpose of synthesis, we use [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotation pragmas, specifically, the [ClockSource](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L221), to tell the CLaSH compiler, whether, and if so, what component it should use to generate a clock signal. Additionally, if we use a [ClockSource](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L221), we expect this clock-source to have a port indicating whether generated clock is stable, and attach the reset-signal corresponding to clock to this _lock/stable_ output-port.
 
-## Improving the CLaSH 0.6 clock/reset situation
+### Improving the CLaSH 0.6 clock/reset situation
 The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat organically, without too much planning. This has led to some deficiencies, and "missing" features, which are given below in random order:
 * Clock signals and reset pins cannot be mapped to specifically named pins using [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotations (See https://github.com/clash-lang/clash-compiler/issues/145).
   * Related: reset signals cannot be separately connected from clock signals. 
@@ -143,3 +146,28 @@ We can then model a dflipflop (without reset) like so:
 delay :: SClock clk -> Signal clk a -> Signal clk (X a)
 delay _ s = X :- (toX <$> s)
 ```
+
+### Explicit clock lines
+As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
+
+We can do this by embedding a signal of type `Bool` in the clock line, which indicates whether the clock line is active or inactive/gated:
+
+```haskell
+data SClock (clk :: Clock) where
+   SClock :: { clkEn :: Signal ('Clk name rate) Bool
+             }
+          -> SClock ('Clk name rate)
+```
+
+and have the `register` function only update its state when the clock is active:
+
+```haskell
+register :: SClock clk -> a -> Signal clk a -> Signal clk a
+register (SClock _ _ en) i d
+  let q  = reg q'
+      q' = mux en d q
+  in  q
+  where
+    reg s = i :- s
+```
+
