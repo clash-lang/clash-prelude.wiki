@@ -222,7 +222,7 @@ clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
 
 ***
 ### 2.2.3 Clock primitives
-We can now define a PPL primitive by:
+We can now define a PLL primitive by:
 
 ```haskell
 pll :: forall num denom x y nm . 
