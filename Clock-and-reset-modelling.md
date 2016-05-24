@@ -195,7 +195,7 @@ unsafeSynchronizer :: forall (clk1 :: Clock) (clk2 :: Clock) a nm1 r1 nm2 r2 .
                    -> Signal clk2 a
 ```
 
-Using visible type applications we can then simply write:
+Now, the reason we use explicit forall, is so that we have full control in which order types can be applied using visible type applications we can then simply write:
 
 ```haskell
 unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAClock a
@@ -213,7 +213,7 @@ clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
 
 ***
 ### 2.3.3 Clock primitives
-We can now define a PPL primitive as:
+We can now define a PPL primitive by:
 
 ```haskell
 pll :: forall num denom x y nm1 nm2 . 
@@ -223,4 +223,20 @@ pll :: forall num denom x y nm1 nm2 .
     -> Signal ('Clk nm1 x) Bool
     -> SClock ('Clk nm2 y)
 pll num denom en = SClock (unsafeSynchronizer @('Clk nm1 x) @('Clk nm2 y) en)
+```
+
+***
+### 2.3.4 Implicit routing of clock signals
+
+Using implicit params, we can implicitly (at the term-level) route clock signals:
+
+```haskell
+registerI :: (?sclk :: SClock clk) => a -> Signal clk a -> clk a
+registerI = register ?sclk
+```
+
+And use `registerI` without having to provide the `SClock` argument:
+
+```haskell
+registerI True :: (?sclk :: SClock clk) => Signal clk Bool -> Signal clk Bool
 ```
