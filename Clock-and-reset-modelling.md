@@ -84,7 +84,7 @@ instance Show a => Show (Signal clk a) where ...
 
 Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier):
 
-## 2.2 Explicitly modelling undefined
+## 2.1 Explicitly modelling undefined
 
 ```haskell
 newtype X a = X' { unX :: Maybe a }
@@ -147,7 +147,7 @@ delay :: SClock clk -> Signal clk a -> Signal clk (X a)
 delay _ s = X :- (toX <$> s)
 ```
 
-## 2.3 Explicit clock lines
+## 2.2 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
 
 We can do this by embedding a signal of type `Bool` in the clock line, which indicates whether the clock line is active or inactive/gated:
@@ -175,7 +175,7 @@ With the above definition of `register`, the reset logic must be _asynchronous_ 
 
 
 ***
-### 2.3.1 `unsafeSynchronizer` primitive:
+### 2.2.1 `unsafeSynchronizer` primitive:
 
 Now that clock lines are explicitly explicitly modelled, we must also redefine the `unsafeSynchronizer` primitive, which in CLaSH 0.6 used to be defined as:
 
@@ -202,7 +202,7 @@ unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAC
 ```
 
 ***
-### 2.3.2 Clock gating
+### 2.2.2 Clock gating
 
 Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
 
@@ -212,21 +212,21 @@ clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
 ```
 
 ***
-### 2.3.3 Clock primitives
+### 2.2.3 Clock primitives
 We can now define a PPL primitive by:
 
 ```haskell
-pll :: forall num denom x y nm1 nm2 . 
+pll :: forall num denom x y nm . 
        ((x * num) ~ (y * denom), KnownNat x, KnownNat y)
     => SNat num
     -> SNat denom
-    -> Signal ('Clk nm1 x) Bool
-    -> SClock ('Clk nm2 y)
-pll num denom en = SClock (unsafeSynchronizer @('Clk nm1 x) @('Clk nm2 y) en)
+    -> Signal ('Clk nm x) Bool
+    -> SClock ('Clk nm y)
+pll num denom en = SClock (unsafeSynchronizer @('Clk nm x) @('Clk nm y) en)
 ```
 
 ***
-### 2.3.4 Implicit routing of clock signals
+### 2.2.4 Implicit routing of clock signals
 
 Using implicit params, we can implicitly (at the term-level) route clock signals:
 
@@ -239,4 +239,10 @@ And use `registerI` without having to provide the `SClock` argument:
 
 ```haskell
 registerI True :: (?sclk :: SClock clk) => Signal clk Bool -> Signal clk Bool
+```
+
+## 2.3 Explicit reset lines
+
+```haskell
+data ResetKind = Synchronous (clk :: Clock) | Asynchronous (nm :: Symbol)
 ```
