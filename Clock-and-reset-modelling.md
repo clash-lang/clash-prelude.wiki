@@ -278,3 +278,22 @@ Now, there a some potential pitfalls with explicit reset-lines:
       * They need an active flank of the clock to bring a memory element in a known reset state, and so do not play well with clock gating.
 
 __I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`. Until now, I haven't been able to think of one.__
+
+***
+2.3.2 Stabs at a solution (not there yet)
+
+```haskell
+data Reset = Synchronous | Asynchronous
+
+data SReset (reset :: Reset) (clk :: Clock) where
+  Sync  :: Signal clk Bool -> SReset Synchronous clk
+  Async :: Signal clk Bool -> SReset Asynchronous clk
+
+register :: forall reset clk a . SReset reset clk -> SClock clk -> a -> Signal clk a -> Signal clk (X a)
+register (Sync r) (SClock en) i d =
+  let q  = reg q'
+      q' = mux en (toX <$> d') q
+      d' = mux (not <$> r) (pure i) d
+  in  q
+  where reg s = X :- s
+```
