@@ -269,5 +269,11 @@ Now, there a some potential pitfalls with explicit reset-lines:
   This could mean that even memory elements with reset lines might start in an undefined state. 
   Luckily, we have already covered how to handle undefined values.
 
-2. While signals are annotated with their clock domain (to enforce explicit clock domain crossing, to reduce the chances for meta-stability), they are not annotated with their reset domain. This becomes a problem when we are using asynchronous resets, and two communicating components are in different reset domains, as this can induce meta-stability.
+2. While signals are annotated with their clock domain (to enforce explicit clock domain crossing, to reduce the chances for meta-stability), they are not annotated with their reset domain. This becomes a problem when we are using asynchronous resets, and two communicating components are in different reset domains, as this can induce meta-stability. There are several half/non-solutions:
+  
+  * Annotate signals with their reset domain, and only allow synchronous resets. This would mean that components in the same clock-domain, but different reset domains, can never induce meta-stability as the resets are synchronised to the clock. Components on different clock domains must by definition then also have different reset domains (synchronous resets only), and so the clock domain crossing logic will take care of the reset domain crossing.
+
+    The problem with synchronous resets are:
+      * They introduce propagation delays in the data-paths
+      * They need an active flank of the clock to bring a memory element in a known reset state, and so do not play well with clock gating.
 
