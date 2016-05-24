@@ -211,6 +211,7 @@ clockGate :: SClock clk -> Signal clk Bool -> SClock clk
 clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
 ```
 
+***
 ### 2.3.3 Clock primitives
 We can now define a PPL primitive as:
 
