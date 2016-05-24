@@ -13,6 +13,9 @@ data SSymbol :: Symbol -> * where ...
 data SNat :: Nat -> * where ...
 data SClock (clk :: Clock) where
    SClock :: SSymbol name -> SNat rate -> SClock ('Clk name rate)
+
+register :: SClock clk -> a -> Signal clk a -> Signal clk a
+register _ i s = i :- s
 ```
  
 
