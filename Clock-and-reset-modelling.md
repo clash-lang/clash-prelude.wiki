@@ -180,13 +180,13 @@ With the above definition of `register`, the reset logic must be _asynchronous_ 
 Now that clock lines are explicitly explicitly modelled, we must also redefine the `unsafeSynchronizer` primitive, which in CLaSH 0.6 used to be defined as:
 
 ```haskell
-unsafeSynchronizer :: SClock clk1 -- ^ 'Clock' of the incoming signal
-                   -> SClock clk2 -- ^ 'Clock' of the outgoing signal
+unsafeSynchronizer :: SClock clk1
+                   -> SClock clk2
                    -> Signal' clk1 a
                    -> Signal' clk2 a
 ```
 
-Now that `SClocks` are _actual_ clock lines (and no longer just proxies for clock domains), it becomes weird that `unsafeSynchronizer` gets actual clock lines. So instead I propose, for CLaSH 0.7/1.0 (and later):
+Now that `SClocks` are _actual_ clock lines (and no longer just proxies for clock domains), it becomes weird that `unsafeSynchronizer` gets actual clock lines. So instead I propose
 
 ```haskell
 unsafeSynchronizer :: forall (clk1 :: Clock) (clk2 :: Clock) a nm1 r1 nm2 r2 .
@@ -209,4 +209,17 @@ Using this new definition for `SClock` and `register`, clock gating can now simp
 ```haskell
 clockGate :: SClock clk -> Signal clk Bool -> SClock clk
 clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
+```
+
+### 2.3.3 Clock primitives
+We can now define a PPL primitive as:
+
+```haskell
+pll :: forall num denom x y nm1 nm2 . 
+       ((x * num) ~ (y * denom), KnownNat x, KnownNat y)
+    => SNat num
+    -> SNat denom
+    -> Signal ('Clk nm1 x) Bool
+    -> SClock ('Clk nm2 y)
+pll num denom en = SClock (unsafeSynchronizer @('Clk nm1 x) @('Clk nm2 y) en)
 ```
