@@ -171,3 +171,4 @@ register (SClock _ _ en) i d
     reg s = i :- s
 ```
 
+With the above definition of `register`, the reset logic must be _asynchronous_ as the memory primitive is initially set to the reset value `i` regardless of whether the clock is active or not.
