@@ -243,6 +243,18 @@ registerI True :: (?sclk :: SClock clk) => Signal clk Bool -> Signal clk Bool
 
 ## 2.3 Explicit reset lines
 
-```haskell
-data ResetKind = Synchronous (clk :: Clock) | Asynchronous (nm :: Symbol)
-```
+The deficiencies of 0.6 that haven't been dealt with so far are all related to explicit reset signals:
+
+* Reset signals cannot be separately connected from clock signals. 
+* Reset synchronisers cannot be defined at all (they are currently derived by the CLaSH compiler).
+* There is no way to specify the reset behaviour of the memory primitives (active-high vs active-low, synchronous vs asynchronous, etc.)
+* Memory elements cannot be reset within CLaSH using their reset ports.
+* In simulation, all clock domains appear to exit reset at the same time. However, when `TopEntity` annotations and `ClockSource`s are used, CLaSH adds reset-synchronisers for every domain. 
+  This means that components in a fast clock domain exit their reset state faster that components in a slow clock domain. 
+  Hence there is a simulation/synthesis mismatch for the reset behaviour of multiple clock domains.
+  Also, every clock domain get completely separate reset synchronisers, where in some situations chained reset synchronisers might be preferable.
+
+Now, there a some potential pitfalls with explicit reset-lines:
+* Until now, time step 0 (zero), has always been defined as the clock cycle on which the component comes out of reset. However, with user-controllable resets, it is not like we are "resetting time", whenever the reset is asserted. Consequently, there are two options:
+  * Time step 0 (zero) is the clock cycle on which the component comes out of reset for "the first time"
+  * Time step 0 (zero) is simply the first clock cycle, and reset might not have been asserted/desasserted yet. This could mean that even memory elements with reset lines might start in an undefined state. Luckaly, we have already covered how to handle undefined values.
