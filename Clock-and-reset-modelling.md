@@ -196,8 +196,17 @@ unsafeSynchronizer :: forall (clk1 :: Clock) (clk2 :: Clock) a nm1 r1 nm2 r2 .
                    -> Signal clk2 a
 ```
 
-Using visible type applications we can then simply do:
+Using visible type applications we can then simply write:
 
 ```haskell
 unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAClock a
+```
+
+***
+
+Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
+
+```haskell
+clockGate :: SClock clk -> Signal clk Bool -> SClock clk
+clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
 ```
