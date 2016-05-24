@@ -259,7 +259,15 @@ The deficiencies of 0.6 that haven't been dealt with so far are all related to e
 ### 2.3.1 Pitfalls 
 
 Now, there a some potential pitfalls with explicit reset-lines:
-* Until now, time step 0 (zero), has always been defined as the clock cycle on which the component comes out of reset. However, with user-controllable resets, it is not like we are "resetting time", whenever the reset is asserted. Consequently, there are two options:
+
+1. Until now, time step 0 (zero), has always been defined as the clock cycle on which the component comes out of reset. 
+  However, with user-controllable resets, it is not like we are "resetting time", whenever the reset is asserted. Consequently, there are two options:
+
   * Time step 0 (zero) is the clock cycle on which the component comes out of reset for "the first time"
-  * Time step 0 (zero) is simply the first clock cycle, and reset might not have been asserted/desasserted yet. This could mean that even memory elements with reset lines might start in an undefined state. Luckily, we have already covered how to handle undefined values.
-* While signals are annotated with their clock domain (to enforce explicit clock domain crossing, to reduce the chances for meta-stability), they are not annotated with their reset domain. This becomes a problem when we are using asynchronous resets, and two communicating components are in different reset domains, as this can induce meta-stability.
+  * Time step 0 (zero) is simply the first clock cycle, and reset might not have been asserted/desasserted yet.
+ 
+  This could mean that even memory elements with reset lines might start in an undefined state. 
+  Luckily, we have already covered how to handle undefined values.
+
+2. While signals are annotated with their clock domain (to enforce explicit clock domain crossing, to reduce the chances for meta-stability), they are not annotated with their reset domain. This becomes a problem when we are using asynchronous resets, and two communicating components are in different reset domains, as this can induce meta-stability.
+
