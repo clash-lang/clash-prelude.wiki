@@ -1,4 +1,4 @@
-# The situation in CLaSH 0.6 (and earlier)
+# 1. The situation in CLaSH 0.6 (and earlier)
 
 In CLaSH 0.6 and earlier, synchronous signals in CLaSH are modelled as streams of values, one value for every cycle of the clock. Additionally, a signal is annotated with the clock domain to which it is synchronised:
 
@@ -37,7 +37,7 @@ So how does clock routing work if the `register` primitive does not use its _sin
 
 Lastly, for the purpose of synthesis, we use [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotation pragmas, specifically, the [ClockSource](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L221), to tell the CLaSH compiler, whether, and if so, what component it should use to generate a clock signal. Additionally, if we use a [ClockSource](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L221), we expect this clock-source to have a port indicating whether generated clock is stable, and attach the reset-signal corresponding to clock to this _lock/stable_ output-port.
 
-### Improving the CLaSH 0.6 clock/reset situation
+### 1.1 Improving the CLaSH 0.6 clock/reset situation
 The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat organically, without too much planning. This has led to some deficiencies, and "missing" features, which are given below in random order:
 * Clock signals and reset pins cannot be mapped to specifically named pins using [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotations (See https://github.com/clash-lang/clash-compiler/issues/145).
   * Related: reset signals cannot be separately connected from clock signals. 
@@ -68,7 +68,7 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
   Also, every clock domain get completely separate reset synchronisers, where in some situations chained reset synchronisers might be preferable.
 * _feel free to add more problems with the clock/reset situation here_
 
-# Ideas for CLaSH 0.7/1.0 (and later)
+# 2. Ideas for CLaSH 0.7/1.0 (and later)
 
 For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, including the phantom parameter indicating the clock to which the signal is synchronised:
 
@@ -84,7 +84,7 @@ instance Show a => Show (Signal clk a) where ...
 
 Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier):
 
-### Explicitly modelling undefined
+## 2.2 Explicitly modelling undefined
 
 ```haskell
 newtype X a = X' { unX :: Maybe a }
@@ -147,7 +147,7 @@ delay :: SClock clk -> Signal clk a -> Signal clk (X a)
 delay _ s = X :- (toX <$> s)
 ```
 
-### Explicit clock lines
+## 2.3 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
 
 We can do this by embedding a signal of type `Bool` in the clock line, which indicates whether the clock line is active or inactive/gated:
@@ -175,8 +175,7 @@ With the above definition of `register`, the reset logic must be _asynchronous_ 
 
 
 ***
-
-`unsafeSynchronizer` primitive:
+### 2.3.1 `unsafeSynchronizer` primitive:
 
 Now that clock lines are explicitly explicitly modelled, we must also redefine the `unsafeSynchronizer` primitive, which in CLaSH 0.6 used to be defined as:
 
@@ -203,6 +202,7 @@ unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAC
 ```
 
 ***
+### 2.3.2 Clock gating
 
 Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
 
