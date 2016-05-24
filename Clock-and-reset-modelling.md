@@ -83,7 +83,15 @@ instance Applicative (Signal clk) where ...
 instance Show a => Show (Signal clk a) where ...
 ```
 
-Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier):
+Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier).
+The following language extensions are enabled:
+
+```haskell
+{-# LANGUAGE DataKinds, KindSignatures, GADTs, PatternSynonyms,
+             GeneralizedNewtypeDeriving, ImplicitParams, RecordWildCards,
+             TypeOperators, DefaultSignatures, TypeFamilies,
+             TypeFamilyDependencies, ScopedTypeVariables, ExplicitForAll #-}
+```
 
 ## 2.1 Explicitly modelling undefined
 
