@@ -9,6 +9,7 @@ data Signal (clk :: Clock) a = a :- Signal clk a
 
 instance Function (Signal clk) where ...
 instance Applicative (Signal clk) where ...
+instance Show a => Show (Signal clk a) where ...
 ```
 
 The most basic memory primitive is `register`, which gets a _singleton_ clock, and a reset value:
@@ -54,9 +55,6 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
   ```haskell
   newtype X a = X {unX :: Maybe a}
     deriving (Num,Functor,etc.)
-
-  fromX :: X a -> a
-  fromX = fromJust . unX
   ```
 
   where the CLaSH compiler, considers `X` as a "transparant" type-constructor: the resulting HDL does not get the extra tag-bit for the `Maybe`.
@@ -75,6 +73,10 @@ For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values defini
 data Clock = Clk Symbol Nat
 
 data Signal (clk :: Clock) a = a :- Signal clk a
+
+instance Function (Signal clk) where ...
+instance Applicative (Signal clk) where ...
+instance Show a => Show (Signal clk a) where ...
 ```
 
 Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier):
