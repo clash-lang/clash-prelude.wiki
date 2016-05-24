@@ -6,6 +6,9 @@ In CLaSH 0.6 and earlier, synchronous signals in CLaSH are modelled as streams o
 data Clock = Clk Symbol Nat
 
 data Signal (clk :: Clock) a = a :- Signal clk a
+
+instance Function (Signal clk) where ...
+instance Applicative (Signal clk) where ...
 ```
 
 The most basic memory primitive is `register`, which gets a _singleton_ clock, and a reset value:
@@ -66,11 +69,21 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 
 # Ideas for CLaSH 0.7/1.0 (and later)
 
+For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, including the phantom parameter indicating the clock to which the signal is synchronised:
+
+```haskell
+data Clock = Clk Symbol Nat
+
+data Signal (clk :: Clock) a = a :- Signal clk a
+```
+
+Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier):
+
 ### Explicitly modelling undefined
 
 ```haskell
 newtype X a = X' { unX :: Maybe a }
-  deriving (Functor,Applicative,Num)
+  deriving (Functor,Applicative,Monad,Num)
 
 toX :: a -> X a
 toX = X' . Just
@@ -80,10 +93,15 @@ fromX :: X a -> a
 fromX = fromJust . unX
 {-# NOINLINE toX #-}
 
+-- | Explicit undefined
 pattern X :: X a
 pattern X <- X' Nothing
   where
     X = X' Nothing
+
+instance Show a => Show (X a) where
+  show X = "X"
+  show a = show . fromX
 
 class Bundle a where
   type Unbundled (clk :: Clock) a  = res | res -> clk
@@ -97,13 +115,29 @@ class Bundle a where
   bundle s = s
 
   unbundle :: Signal clk a -> Unbundled clk a
-  default unbundle :: Signal clk a -> Singal clk a
+  default unbundle :: Signal clk a -> Signal clk a
   unbundle s = s
 
   bundleX :: UnbundledX clk a -> Signal clk (X a)
-  default bundleX :: Signal clk (X a) -> Signal clk a
+  default bundleX :: Signal clk (X a) -> Signal clk (X a)
   bundleX s = s
 
   unbundleX :: Signal clk (X a) -> UnbundledX clk a
+  default unbundleX :: Signal clk (X a) -> Signal clk (X a)
   unbundleX s = s
+
+instance Bundle (a,b) where
+  type Unbundled  clk (a,b) = (Signal clk a, Signal clk b)
+  type UnbundledX clk (a,b) = (Signal clk (X a), Signal clk (X b))
+  bundle (x,y)  = liftA2 (,) x y
+  unbundle xy   = (fst <$> xy, snd <$> xy)
+  bundleX (x,y) = liftA2 (liftA2 (,)) x y
+  unbundleX xy  = ((fst <$>) <$> xy, (snd <$>) <$> xy)
+```
+
+We can then model a dflipflop (without reset) like so:
+
+```haskell
+delay :: SClock clk -> Signal clk a -> Signal clk (X a)
+delay _ s = X :- (toX <$> s)
 ```
