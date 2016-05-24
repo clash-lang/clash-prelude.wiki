@@ -172,3 +172,32 @@ register (SClock _ _ en) i d
 ```
 
 With the above definition of `register`, the reset logic must be _asynchronous_ as the memory primitive is initially set to the reset value `i` regardless of whether the clock is active or not.
+
+
+***
+
+`unsafeSynchronizer` primitive:
+
+Now that clock lines are explicitly explicitly modelled, we must also redefine the `unsafeSynchronizer` primitive, which in CLaSH 0.6 used to be defined as:
+
+```haskell
+unsafeSynchronizer :: SClock clk1 -- ^ 'Clock' of the incoming signal
+                   -> SClock clk2 -- ^ 'Clock' of the outgoing signal
+                   -> Signal' clk1 a
+                   -> Signal' clk2 a
+```
+
+Now that `SClocks` are _actual_ clock lines (and no longer just proxies for clock domains), it becomes weird that `unsafeSynchronizer` gets actual clock lines. So instead I propose, for CLaSH 0.7/1.0 (and later):
+
+```haskell
+unsafeSynchronizer :: forall (clk1 :: Clock) (clk2 :: Clock) a nm1 r1 nm2 r2 .
+                      (clk1 ~ ('Clk nm1 r1), clk2 ~ ('Clk nm2 r2), KnownNat r1, KnownNat r2)
+                   => Signal clk1 a
+                   -> Signal clk2 a
+```
+
+Using visible type applications we can then simply do:
+
+```haskell
+unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAClock a
+```
