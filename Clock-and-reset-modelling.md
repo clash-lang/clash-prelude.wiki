@@ -280,7 +280,7 @@ Now, there a some potential pitfalls with explicit reset-lines:
 __I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`. Until now, I haven't been able to think of one.__
 
 ***
-2.3.2 Stabs at a solution (not there yet)
+### 2.3.2 Stabs at a solution (not there yet)
 
 ```haskell
 data Reset = Synchronous | Asynchronous
@@ -295,5 +295,11 @@ register (Sync r) (SClock en) i d =
       q' = mux en (toX <$> d') q
       d' = mux (not <$> r) (pure i) d
   in  q
+  where reg s = X :- s
+
+register (Async r) (SClock en) i d =
+  let q  = reg q'
+      q' = mux en q (toX <$> d)
+  in  mux (not <$> r) (pure (toX i)) q
   where reg s = X :- s
 ```
