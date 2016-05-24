@@ -33,4 +33,16 @@ Lastly, for the purpose of synthesis, we use [TopEntity](https://github.com/clas
 ## Improving the CLaSH 0.6 clock/reset situation
 The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat organically, without too much planning. This has led to some deficiencies, and "missing" features, which are given below in random order:
 * Clock signals and reset pins cannot be mapped to specifically named pins using [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) annotations (See https://github.com/clash-lang/clash-compiler/issues/145).
+  * Related: reset signals cannot be separately connected from clock signals. 
 * There is no support for gated clocks.
+* PLLs, and other clock sources, cannot be specified as normal primitives, which lead to the need to update the [TopEntity](https://github.com/clash-lang/clash-prelude/blob/6c13578decb13c120f2df71306155bc71162b974/src/CLaSH/Annotations/TopEntity.hs#L190) to support things like PLLs with differential inputs: https://github.com/clash-lang/clash-prelude/commit/4ba0d55912429ac2f95367c8710dad082985f4ff#diff-bd030b0acb573174890730e856b38bb4
+* There is no way to specify the reset behaviour of the memory primitives (active-high vs active-low, synchronous vs asynchronous, etc.)
+  * Related: Memory elements cannot be reset within CLaSH using their reset ports, i.e., in order to have a memory component with a synchronous reset, a user would have to write something like:
+    
+    ```haskell
+    regReset :: SClock clk -> a -> Signal clk Bool -> Signal clk a -> Signal clk a
+    regReset clk i r d = register clk i (mux r (pure i) d)
+    ```
+
+    Thus creating extra logic in terms of `mux`, instead of being able to use the reset logic already available in the `register` primitive.
+*  
