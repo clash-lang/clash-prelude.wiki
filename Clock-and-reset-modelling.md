@@ -50,7 +50,7 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 
   ```haskell
   newtype X a = X {unX :: Maybe a}
-    deriving (Eq,Ord,Num,Functor,etc.)
+    deriving (Num,Functor,etc.)
 
   fromX :: X a -> a
   fromX = fromJust . unX
@@ -62,4 +62,48 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 * In simulation, all clock domains appear to exit reset at the same time. However, when `TopEntity` annotations and `ClockSource`s are used, CLaSH adds reset-synchronisers for every domain. This means that components in a fast clock domain exit their reset state faster that components in a slow clock domain. Hence there is a simulation/synthesis mismatch for the reset behaviour of multiple clock domains.
 
   Also, every clock domain get completely separate reset synchronisers, where in some situations chained reset synchronisers might be preferable.
-* _feel free to add more problems with the clock/reset situation here_ 
+* _feel free to add more problems with the clock/reset situation here_
+
+# Ideas for CLaSH 0.7/1.0 (and later)
+
+### Explicitly modelling undefined
+
+```haskell
+newtype X a = X' { unX :: Maybe a }
+  deriving (Functor,Applicative,Num)
+
+toX :: a -> X a
+toX = X' . Just
+{-# NOINLINE toX #-}
+
+fromX :: X a -> a
+fromX = fromJust . unX
+{-# NOINLINE toX #-}
+
+pattern X :: X a
+pattern X <- X' Nothing
+  where
+    X = X' Nothing
+
+class Bundle a where
+  type Unbundled (clk :: Clock) a  = res | res -> clk
+  type Unbundled clk a = Signal clk a
+
+  type UnbundledX (clk :: Clock) a = res | res -> clk
+  type UnbundledX clk a = Signal clk (X a)
+
+  bundle :: Unbundled clk a -> Signal clk a
+  default bundle :: Signal clk a -> Signal clk a
+  bundle s = s
+
+  unbundle :: Signal clk a -> Unbundled clk a
+  default unbundle :: Signal clk a -> Singal clk a
+  unbundle s = s
+
+  bundleX :: UnbundledX clk a -> Signal clk (X a)
+  default bundleX :: Signal clk (X a) -> Signal clk a
+  bundleX s = s
+
+  unbundleX :: Signal clk (X a) -> UnbundledX clk a
+  unbundleX s = s
+```
