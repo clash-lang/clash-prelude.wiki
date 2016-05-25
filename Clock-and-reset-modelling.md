@@ -398,3 +398,29 @@ resetSynchroniser r c = runResetM $ do
   r2 <- registerR r c False (fromX <$> r1)
   toAsyncReset (fromX <$> r2)
 ```
+
+And some more prelude functions using the new clock/reset lines:
+
+```haskell
+mealy' :: SReset reset clk -> SClock clk -> (X s -> i -> (X s,o)) -> s -> Signal clk i -> Signal clk o
+mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
+                                s      = join <$> (register' res clk (toX iS) s')
+                            in  o
+
+mealy :: (?clk :: SClock clk, ?res :: SReset reset clk)
+      => (X s -> i -> (X s,o))
+      -> s
+      -> Signal clk i
+      -> Signal clk o
+mealy = mealy' ?res ?clk
+
+type SystemClock = 'Clk "system" 1000
+systemClock = SClock @SystemClock (pure True)
+systemReset = Async @SystemClock (False :- pure True)
+
+simulate :: ((?res :: SReset Asynchronous SystemClock, ?clk :: SClock SystemClock) => Signal SystemClock a -> Signal SystemClock b)
+         -> [a] -> [b]
+simulate f xs = let ?clk = systemClock in
+                let ?res = systemReset
+                in  toList (f (fromList xs))
+```
