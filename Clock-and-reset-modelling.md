@@ -225,6 +225,9 @@ clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
 We can now define a PLL primitive by:
 
 ```haskell
+data SNat :: Nat -> * where
+  SNat :: KnownNat n => SNat n
+
 pll :: forall num denom x y nm . 
        ((x * num) ~ (y * denom), KnownNat x, KnownNat y)
     => SNat num
