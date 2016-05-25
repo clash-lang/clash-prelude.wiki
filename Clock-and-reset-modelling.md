@@ -424,3 +424,24 @@ simulate f xs = let ?clk = systemClock in
                 let ?res = systemReset
                 in  toList (f (fromList xs))
 ```
+
+Which we can use like:
+
+```haskell
+macT s (x,y) = (s',s)
+  where
+    s' = s + (toX x * toX y)
+
+mac = mealy macT 0
+
+testMac = simulate mac [(1,1),(2,2),(3,3),(4,4)]
+```
+
+where evaluation testMac gives:
+
+```
+*Signal> testMac 
+[0,1,5,14,*** Exception: finite list
+CallStack (from HasCallStack):
+  error, called at Signal.hs:51:32 in main:Signal
+```
