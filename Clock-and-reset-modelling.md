@@ -171,8 +171,8 @@ data SClock (clk :: Clock) where
 and have the `register` function only update its state when the clock is active:
 
 ```haskell
-register :: SClock clk -> a -> Signal clk a -> Signal clk a
-register (SClock _ _ en) i d
+register' :: SClock clk -> a -> Signal clk a -> Signal clk a
+register' (SClock _ _ en) i d
   let q  = reg q'
       q' = mux en d q
   in  q
@@ -243,11 +243,11 @@ pll num denom en = SClock (unsafeSynchronizer @('Clk nm x) @('Clk nm y) en)
 Using implicit params, we can implicitly (at the term-level) route clock signals:
 
 ```haskell
-registerI :: (?sclk :: SClock clk) => a -> Signal clk a -> clk a
-registerI = register ?sclk
+register :: (?sclk :: SClock clk) => a -> Signal clk a -> clk a
+register = register' ?sclk
 ```
 
-And use `registerI` without having to provide the `SClock` argument:
+And use `register'` without having to provide the `SClock` argument:
 
 ```haskell
 registerI True :: (?sclk :: SClock clk) => Signal clk Bool -> Signal clk Bool
