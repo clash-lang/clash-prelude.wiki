@@ -311,7 +311,7 @@ register' (Sync r) (SClock en) i d =
 
 register' (Async r) (SClock en) i d =
   let q  = reg q'
-      q' = mux en q (toX <$> d)
+      q' = mux en (toX <$> d) q
   in  mux (not <$> r) (pure (toX i)) q
   where reg s = X :- s
 
