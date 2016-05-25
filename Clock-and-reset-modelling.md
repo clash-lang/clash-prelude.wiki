@@ -338,7 +338,8 @@ toSyncReset r = Sync r
 We can then define a reset synchroniser for using the _unsafe_ methods:
 
 ```haskell
-resetSynchroniser_unsafe :: SReset Asynchronous clk -> SClock clk -> SReset Asynchronous clk
+resetSynchroniser_unsafe :: SReset Asynchronous clk -> SClock clk 
+                         -> SReset Asynchronous clk
 resetSynchroniser_unsafe r c =
   let r1 = register' r c False (pure True)
       r2 = register' r c False (fromX <$> r1)
@@ -370,7 +371,8 @@ instance Applicative (ResetM s) where
 instance Monad (ResetM s) where
   (ResetM m) >>= k = k m
 
-registerR :: SReset reset clk -> SClock clk -> a -> SSignal s clk a -> ResetM s (SSignal s clk (X a))
+registerR :: SReset reset clk -> SClock clk -> a -> SSignal s clk a 
+          -> ResetM s (SSignal s clk (X a))
 registerR r s i (SSignal d) = ResetM (SSignal (register' r s i d))
 
 unsafeSynchronizerR :: forall (clk1 :: Clock) (clk2 :: Clock) a s nm1 r1 nm2 r2 .
