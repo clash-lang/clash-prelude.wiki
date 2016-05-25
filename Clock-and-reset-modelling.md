@@ -300,7 +300,8 @@ data SReset (reset :: Reset) (clk :: Clock) where
   Sync  :: Signal clk Bool -> SReset Synchronous clk
   Async :: Signal clk Bool -> SReset Asynchronous clk
 
-register' :: SReset reset clk -> SClock clk -> a -> Signal clk a -> Signal clk (X a)
+register' :: SReset reset clk -> SClock clk -> a -> Signal clk a 
+          -> Signal clk (X a)
 register' (Sync r) (SClock en) i d =
   let q  = reg q'
       q' = mux en (toX <$> d') q
