@@ -345,7 +345,7 @@ resetSynchroniser_unsafe r c =
   in  unsafeToAsyncReset (fromX <$> r2)
 ```
 
-Alternatively, we can use a _Rank2_ type in which we can use asynchronous resets somewhat "safely":
+Alternatively, we can use a _Rank2_ type in which we can use asynchronous resets somewhat "safely". Using this rank2-trick, signals derived from the asynchronous resets cannot escape the `ResetM` environment, nor can signals from outside enter the `ResetM` environment.
 
 ```haskell
 -- Constructor are not exported
