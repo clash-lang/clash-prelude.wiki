@@ -83,6 +83,9 @@ The following language extensions are enabled for all the code that follows:
 For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, however, instead of annotating the signal with its "clock", we annotate it with its "domain":
 
 ```haskell
+import Data.Foldable
+import GHC.TypeLits
+
 data Domain = Domain { domainName :: Symbol, clockRate :: Nat }
 
 data Signal (domain :: Domain) a = a :- Signal domain a
@@ -182,6 +185,64 @@ So let's go back to the original problem definition (+extra emphasis):
 
 Haskell/CLaSH, is a _lazy_ language, so when are we actually __evaluating__ `undefined` in such a way that it lead to `Error: undefined`? 
 This usually happens when we try to display the output of our circuits! (printing values in the interactive interpreter, writing to file, etc.)
+
+So what we can do is make a new `Exception` type, `X`, and a special `ShowX` type-class that prints `"X"` when it catches an `X` exception:
+
+```haskell
+import Data.Coerce
+import Control.Exception
+import System.IO.Unsafe
+
+newtype X = X String
+
+instance Show X where
+  show = coerce
+
+instance Exception X
+
+throwX :: String -> a
+throwX s = throw (X s)
+
+showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
+showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
+
+showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
+showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
+
+showsX :: ShowX a => a -> ShowS
+showsX = showsPrecX 0
+
+class ShowX a where
+  showsPrecX :: Int -> a -> ShowS
+
+  showX :: a -> String
+  showX x = showsX x ""
+
+  showListX :: [a] -> ShowS
+  showListX ls s = showListX__ showsX ls s
+
+  default showsPrecX :: Show a => Int -> a -> ShowS
+  showsPrecX n = showXWith (showsPrec n) ("X" ++)
+
+showListX__ :: (a -> ShowS) -> [a] -> ShowS
+showListX__ showx = showXWith go ("[X,X,..]" ++)
+  where
+    go []     s = "[]" ++ s
+    go (x:xs) s = '[' : showx x (showl xs)
+      where
+        showl []     = ']':s
+        showl (y:ys) = ',' : showx y (showl ys)
+
+instance ShowX Bool
+instance ShowX Int
+instance ShowX Integer
+
+instance ShowX a => ShowX [a] where
+  showsPrecX _ = showListX
+
+instance ShowX a => ShowX (Signal domain a) where
+  showsPrecX _ = showListX . toList
+```
 
 ## 2.2 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
