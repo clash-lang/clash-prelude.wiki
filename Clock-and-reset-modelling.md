@@ -10,9 +10,6 @@ data Signal (clk :: Clock) a = a :- Signal clk a
 instance Functor (Signal clk) where ...
 instance Applicative (Signal clk) where ...
 instance Show a => Show (Signal clk a) where ...
-
-mux :: Signal clk Bool -> Signal clk a -> Signal clk a -> Signal clk a
-mux = liftA3 (\b t f -> if b then t else f)
 ```
 
 The most basic memory primitive is `register`, which gets a _singleton_ clock, and a reset value:
@@ -300,32 +297,35 @@ because the current default behaviour would show:
 X
 ```
 
+Also, we need to add stack traces to `throwX` so that we can quickly find our where our `X` is coming from in case the `X` is turning up unexpectedly.
+
 ## 2.2 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
 
 We can do this by embedding a signal of type `Bool` in the clock line, which indicates whether the clock line is active or inactive/gated:
 
 ```haskell
-data SClock (clk :: Clock) where
-   SClock :: { clkEn :: Signal ('Clk name rate) Bool
-             }
-          -> SClock ('Clk name rate)
+data Clock (domain :: Domain) where
+  Clock :: { clkEn :: Signal domain Bool } -> Clock domain
 ```
 
 and have the `register` function only update its state when the clock is active:
 
 ```haskell
-register' :: SClock clk -> a -> Signal clk a -> Signal clk a
-register' (SClock _ _ en) i d
+import Control.Applicative
+
+mux :: Applicative f => f Bool -> f a -> f a -> f a
+mux = liftA3 (\b t f -> if b then t else f)
+
+register' :: Clock domain -> a -> Signal domain a -> Signal domain a
+register' (Clock en) i d =
   let q  = reg q'
       q' = mux en d q
   in  q
-  where
-    reg s = i :- s
+  where reg s = i :- s
 ```
 
-With the above definition of `register`, the reset logic must be _asynchronous_ as the memory primitive is initially set to the reset value `i` regardless of whether the clock is active or not.
-
+With the above definition of `register'`, the reset logic must be _asynchronous_ as the memory primitive is initially set to the reset value `i` regardless of whether the clock is active or not.
 
 ***
 ### 2.2.1 `unsafeSynchronizer` primitive:
@@ -339,19 +339,24 @@ unsafeSynchronizer :: SClock clk1
                    -> Signal' clk2 a
 ```
 
-Now that `SClocks` are _actual_ clock lines (and no longer just proxies for clock domains), it becomes weird that `unsafeSynchronizer` gets actual clock lines. So instead I propose
+Now that `Clocks` are _actual_ clock lines (and no longer just proxies for clock domains), it becomes weird that `unsafeSynchronizer` gets actual clock lines. So instead I propose
 
 ```haskell
-unsafeSynchronizer :: forall (clk1 :: Clock) (clk2 :: Clock) a nm1 r1 nm2 r2 .
-                      (clk1 ~ ('Clk nm1 r1), clk2 ~ ('Clk nm2 r2), KnownNat r1, KnownNat r2)
-                   => Signal clk1 a
-                   -> Signal clk2 a
+unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
+                      (dom1 ~ ('Domain nm1 r1), dom2 ~ ('Domain nm2 r2), KnownNat r1, KnownNat r2)
+                   => Signal dom1 a
+                   -> Signal dom2 a
+unsafeSynchronizer = undefined -- no need to implement it right now
 ```
 
 Now, the reason we use explicit forall, is so that we have full control in which order types can be applied using visible type applications. So we can then simply write using `-XTypeApplications`:
 
-```haskell
-unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAClock a
+```
+*Signal> :set -XDataKinds -XTypeApplications
+*Signal> type System = 'Domain "System" 1000
+*Signal> type VGA = 'Domain "VGA" 200
+*Signal> :t unsafeSynchronizer @System @VGA
+unsafeSynchronizer @System @VGA :: Signal System a -> Signal VGA a
 ```
 
 ***
@@ -360,8 +365,8 @@ unsafeSynchronizer @SystemClock @VGAClock :: Signal SystemClock a -> Signal VGAC
 Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
 
 ```haskell
-clockGate :: SClock clk -> Signal clk Bool -> SClock clk
-clockGate (SClock en) en' = SClock ((&&) <$> en <*> en')
+clockGate :: Clock domain -> Signal domain Bool -> Clock domain
+clockGate (Clock en) en' = Clock ((&&) <$> en <*> en')
 ```
 
 ***
@@ -372,29 +377,30 @@ We can now define a PLL primitive by:
 data SNat :: Nat -> * where
   SNat :: KnownNat n => SNat n
 
-pll :: forall num denom x y nm . 
-       ((x * num) ~ (y * denom), KnownNat x, KnownNat y)
-    => SNat num
-    -> SNat denom
-    -> Signal ('Clk nm x) Bool
-    -> SClock ('Clk nm y)
-pll num denom en = SClock (unsafeSynchronizer @('Clk nm x) @('Clk nm y) en)
-```
+pll :: forall numerator denominator x y nm .
+       ((x * numerator) ~ (y * denominator), KnownNat x, KnownNat y)
+    => SNat numerator
+    -> SNat denominator
+    -> Signal ('Domain nm x) Bool
+    -> Clock ('Domain nm y)
+pll num denom en = Clock (unsafeSynchronizer @('Domain nm x) @('Domain nm y) en)```
 
 ***
 ### 2.2.4 Implicit routing of clock signals
 
-Using implicit params, we can implicitly (at the term-level) route clock signals:
+Using implicit parameters, we can implicitly (at the term-level) route clock signals:
 
 ```haskell
-register :: (?sclk :: SClock clk) => a -> Signal clk a -> clk a
-register = register' ?sclk
+register :: (?clk :: Clock domain) => a -> Signal domain a -> Signal domain a
+register = register' ?clk
 ```
 
-And use `register'` without having to provide the `SClock` argument:
+And use `register'` without having to provide the `Clock` argument:
 
-```haskell
-registerI True :: (?sclk :: SClock clk) => Signal clk Bool -> Signal clk Bool
+```
+*Signal> :t register True
+register True
+  :: (?clk::Clock domain) => Signal domain Bool -> Signal domain Bool
 ```
 
 ## 2.3 Explicit reset lines
