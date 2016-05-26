@@ -274,6 +274,32 @@ Also, by starting the interactive interpreter with the `-interactive-print=Signa
 [X,True,True,True,True]
 ```
 
+What still needs to happen is to have a better `showsPrecX` default based on `GHC.Generics` so that given: 
+
+```haskell
+instance Show a => ShowX (Maybe a)
+```
+
+evaluating the following `x`:
+
+```haskell
+x = Just (throwX "undefined" :: Int)
+```
+
+gives:
+
+```
+*Signal> x 
+Just X
+```
+
+because the current default behaviour would show:
+
+```
+*Signal> x
+X
+```
+
 ## 2.2 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
 
