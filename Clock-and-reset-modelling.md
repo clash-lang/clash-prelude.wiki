@@ -383,7 +383,8 @@ pll :: forall numerator denominator x y nm .
     -> SNat denominator
     -> Signal ('Domain nm x) Bool
     -> Clock ('Domain nm y)
-pll num denom en = Clock (unsafeSynchronizer @('Domain nm x) @('Domain nm y) en)```
+pll num denom en = Clock (unsafeSynchronizer @('Domain nm x) @('Domain nm y) en)
+```
 
 ***
 ### 2.2.4 Implicit routing of clock signals
@@ -444,57 +445,58 @@ __I would like to find a solution where we can use asynchronous resets, and comp
 ### 2.3.2 Stabs at a solution (not there yet)
 
 ```haskell
-data Reset = Synchronous | Asynchronous
+data ResetKind = Synchronous | Asynchronous
 
-data SReset (reset :: Reset) (clk :: Clock) where
-  Sync  :: Signal clk Bool -> SReset Synchronous clk
-  Async :: Signal clk Bool -> SReset Asynchronous clk
+data Reset (resetKind :: ResetKind) (domain :: Domain) where
+  Sync  :: Signal domain Bool -> Reset Synchronous  domain
+  Async :: Signal domain Bool -> Reset Asynchronous domain
 
-register' :: SReset reset clk -> SClock clk -> a -> Signal clk a 
-          -> Signal clk (X a)
-register' (Sync r) (SClock en) i d =
+register' :: Reset reset domain -> Clock domain -> a -> Signal domain a -> Signal domain a
+register' (Sync r) (Clock en) i d =
   let q  = reg q'
-      q' = mux en (toX <$> d') q
+      q' = mux en d' q
       d' = mux (not <$> r) (pure i) d
   in  q
-  where reg s = X :- s
+  where reg s = throwX "register': initial value undefined" :- s
 
-register' (Async r) (SClock en) i d =
+register' (Async r) (Clock en) i d =
   let q  = reg q'
-      q' = mux en (toX <$> d) q
-  in  mux (not <$> r) (pure (toX i)) q
-  where reg s = X :- s
+      q' = mux en d q
+  in  mux (not <$> r) (pure i) q
+  where reg s = throwX "register': initial value undefined" :- s
 
-register :: (?clk :: SClock clk, ?reset :: SReset reset clk) 
-         => a -> Signal clk a -> Signal clk (X a)
+register :: (?reset :: Reset reset domain, ?clk :: Clock domain)
+         => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
 -- It is HIGHLY unsafe to treat Asynchronous resets as Bool signals due to:
 -- * meta-stability
 -- * combinational loops
-unsafeFromAsyncReset :: SReset Asynchronous clk -> Signal clk Bool
+
+-- | ´unsafeFromAsyncReset' is HIGHLY unsafe
+unsafeFromAsyncReset :: Reset Asynchronous domain -> Signal domain Bool
 unsafeFromAsyncReset (Async r) = r
 
-unsafeToAsyncReset :: Signal clk Bool -> SReset Asynchronous clk
+-- | 'unsafeToAsyncReset' is HIGHLY unsafe
+unsafeToAsyncReset :: Signal domain Bool -> Reset Asynchronous domain
 unsafeToAsyncReset r = Async r
 
 -- It is safe to treat Synchronous resets as Bool signals
-fromSyncReset :: SReset Synchronous clk -> Signal clk Bool
+fromSyncReset :: Reset Synchronous domain -> Signal domain Bool
 fromSyncReset (Sync r) = r
 
-toSyncReset :: Signal clk Bool -> SReset Synchronous clk
+toSyncReset :: Signal domain Bool -> Reset Synchronous domain
 toSyncReset r = Sync r
 ```
 
 We can then define a reset synchroniser for using the _unsafe_ methods:
 
 ```haskell
-resetSynchroniser_unsafe :: SReset Asynchronous clk -> SClock clk 
-                         -> SReset Asynchronous clk
+resetSynchroniser_unsafe :: Reset Asynchronous domain -> Clock clk -> Reset Asynchronous clk
 resetSynchroniser_unsafe r c =
   let r1 = register' r c False (pure True)
-      r2 = register' r c False (fromX <$> r1)
-  in  unsafeToAsyncReset (fromX <$> r2)
+      r2 = register' r c False r1
+  in  unsafeToAsyncReset r2
 ```
 
 Alternatively, we can use a _Rank2_ type in which we can use asynchronous resets somewhat "safely". Using this rank2-trick, signals derived from the asynchronous resets cannot escape the `ResetM` environment, nor can signals from outside enter the `ResetM` environment.
