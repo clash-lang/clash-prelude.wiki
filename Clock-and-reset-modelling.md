@@ -502,23 +502,41 @@ resetSynchroniser r c =
 And some more prelude functions using the new clock/reset lines:
 
 ```haskell
-mealy' :: SReset reset clk -> SClock clk -> (X s -> i -> (X s,o)) -> s -> Signal clk i -> Signal clk o
+class Bundle a where
+  type Unbundled (domain :: Domain) a  = res | res -> domain
+  type Unbundled domain a = Signal domain a
+
+  bundle :: Unbundled domain a -> Signal domain a
+  default bundle :: Signal domain a -> Signal domain a
+  bundle s = s
+
+  unbundle :: Signal domain a -> Unbundled domain a
+  default unbundle :: Signal domain a -> Signal domain a
+  unbundle s = s
+
+instance Bundle (a,b) where
+  type Unbundled  domain (a,b) = (Signal domain a, Signal domain b)
+  bundle (x,y)  = liftA2 (,) x y
+  unbundle xy   = (fst <$> xy, snd <$> xy)
+
+mealy' :: Reset reset clk -> Clock clk -> (s -> i -> (s,o)) -> s -> Signal clk i -> Signal clk o
 mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
-                                s      = join <$> (register' res clk (toX iS) s')
+                                s      = register' res clk iS s'
                             in  o
 
-mealy :: (?clk :: SClock clk, ?res :: SReset reset clk)
-      => (X s -> i -> (X s,o))
+mealy :: (?res :: Reset reset clk, ?clk :: Clock clk)
+      => (s -> i -> (s,o))
       -> s
       -> Signal clk i
       -> Signal clk o
 mealy = mealy' ?res ?clk
 
-type SystemClock = 'Clk "system" 1000
-systemClock = SClock @SystemClock (pure True)
-systemReset = Async @SystemClock (False :- pure True)
+type System = 'Domain "system" 1000
+systemClock = Clock @System (pure True)
+systemReset = Async @System (False :- pure True)
 
-simulate :: ((?res :: SReset Asynchronous SystemClock, ?clk :: SClock SystemClock) => Signal SystemClock a -> Signal SystemClock b)
+
+simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock System) => Signal System a -> Signal System b)
          -> [a] -> [b]
 simulate f xs = let ?clk = systemClock in
                 let ?res = systemReset
@@ -530,7 +548,7 @@ Which we can use like:
 ```haskell
 macT s (x,y) = (s',s)
   where
-    s' = s + (toX x * toX y)
+    s' = s + (x * y)
 
 mac = mealy macT 0
 
