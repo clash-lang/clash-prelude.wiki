@@ -93,7 +93,12 @@ The following language extensions are enabled:
              TypeFamilyDependencies, ScopedTypeVariables, ExplicitForAll #-}
 ```
 
-## 2.1 Explicitly modelling undefined
+## 2.1 Dealing with `undefined`
+
+So, initially, I thought it would be a good idea to explicitly model undefined using the code below:
+
+***
+### 2.1.1 Explicit modeling of `undefined` (a not so good idea)
 
 ```haskell
 newtype X a = X' { unX :: Maybe a }
@@ -155,6 +160,17 @@ We can then model a dflipflop (without reset) like so:
 delay :: SClock clk -> Signal clk a -> Signal clk (X a)
 delay _ s = X :- (toX <$> s)
 ```
+
+***
+### 2.1.2 Catching `undefined`
+
+So while working on explicit reset lines (described later), I noticed that working with explicitly modeled undefined works out pretty terribly as it starts to creep up everywhere once it is introduced.
+But let's go back to the original problem definition (+extra emphasis):
+
+* Memory primitives with no reset, such as [blockRam](https://github.com/clash-lang/clash-prelude/blob/f5f870c0f9b8328613e1aac9d729b870a7ae7f2c/src/CLaSH/Prelude/BlockRam.hs#L527), have their memory content initialised to `undefined`. The problem with `undefined` is that __evaluating__ it leads to `Error: undefined`
+
+Haskell/CLaSH, is a _lazy_ language, so when are we actually __evaluating__ `undefined` in such a way that it lead to `Error: undefined`? 
+This usually happens when we try to display the output of our circuits! (printing values in the interactive interpreter, writing to file, etc.)
 
 ## 2.2 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
