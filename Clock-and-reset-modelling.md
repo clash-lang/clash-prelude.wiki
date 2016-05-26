@@ -70,28 +70,39 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 * _feel free to add more problems with the clock/reset situation here_
 
 # 2. Ideas for CLaSH 0.7/1.0 (and later)
-
-For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, including the phantom parameter indicating the clock to which the signal is synchronised:
-
-```haskell
-data Clock = Clk Symbol Nat
-
-data Signal (clk :: Clock) a = a :- Signal clk a
-
-instance Functor (Signal clk) where ...
-instance Applicative (Signal clk) where ...
-instance Show a => Show (Signal clk a) where ...
-```
-
-Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier).
-The following language extensions are enabled:
+The following language extensions are enabled for all the code that follows:
 
 ```haskell
 {-# LANGUAGE DataKinds, KindSignatures, GADTs, PatternSynonyms,
-             GeneralizedNewtypeDeriving, ImplicitParams, RecordWildCards,
+             GeneralizedNewtypeDeriving, ImplicitParams,
              TypeOperators, DefaultSignatures, TypeFamilies,
-             TypeFamilyDependencies, ScopedTypeVariables, ExplicitForAll #-}
+             TypeFamilyDependencies, ScopedTypeVariables, ExplicitForAll,
+             RankNTypes, NoMonomorphismRestriction, TypeApplications #-}
 ```
+
+For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, however, instead of annotating the signal with its "clock", we annotate it with its "domain":
+
+```haskell
+data Domain = Domain { domainName :: Symbol, clockRate :: Nat }
+
+data Signal (domain :: Domain) a = a :- Signal domain a
+infixr 5 :-
+
+instance Foldable (Signal domain) where
+  foldr f z (a :- s) = a `f` (foldr f z s)
+
+instance Show a => Show (Signal domain a) where
+  showsPrec _ = showList . toList
+
+instance Functor (Signal domain) where
+  fmap f (s :- ss) = f s :- fmap f ss
+
+instance Applicative (Signal domain) where
+  pure x = let s = x :- s in s
+  (f :- fs) <*> ~(a :- as) = f a :- (fs <*> as)
+```
+
+Next follow some potential ideas to solve some of the problems that exist in CLaSH 0.6 (and earlier).
 
 ## 2.1 Dealing with `undefined`
 
@@ -102,7 +113,7 @@ So, initially, I thought it would be a good idea to explicitly model undefined u
 
 ```haskell
 newtype X a = X' { unX :: Maybe a }
-  deriving (Functor,Applicative,Monad,Num)
+  deriving (Functor,Applicative,Monad)
 
 toX :: a -> X a
 toX = X' . Just
@@ -123,31 +134,31 @@ instance Show a => Show (X a) where
   show a = show . fromX
 
 class Bundle a where
-  type Unbundled (clk :: Clock) a  = res | res -> clk
-  type Unbundled clk a = Signal clk a
+  type Unbundled (domain :: Domain) a  = res | res -> domain
+  type Unbundled domain a = Signal domain a
 
-  type UnbundledX (clk :: Clock) a = res | res -> clk
-  type UnbundledX clk a = Signal clk (X a)
+  type UnbundledX (domain :: Domain) a = res | res -> domain
+  type UnbundledX domain a = Signal domain (X a)
 
-  bundle :: Unbundled clk a -> Signal clk a
-  default bundle :: Signal clk a -> Signal clk a
+  bundle :: Unbundled domain a -> Signal domain a
+  default bundle :: Signal domain a -> Signal domain a
   bundle s = s
 
-  unbundle :: Signal clk a -> Unbundled clk a
-  default unbundle :: Signal clk a -> Signal clk a
+  unbundle :: Signal domain a -> Unbundled domain a
+  default unbundle :: Signal domain -> Signal domain a
   unbundle s = s
 
-  bundleX :: UnbundledX clk a -> Signal clk (X a)
-  default bundleX :: Signal clk (X a) -> Signal clk (X a)
+  bundleX :: UnbundledX domain a -> Signal domain (X a)
+  default bundleX :: Signal domain (X a) -> Signal domain (X a)
   bundleX s = s
 
-  unbundleX :: Signal clk (X a) -> UnbundledX clk a
-  default unbundleX :: Signal clk (X a) -> Signal clk (X a)
+  unbundleX :: Signal domain (X a) -> UnbundledX domain a
+  default unbundleX :: Signal domain (X a) -> Signal domain (X a)
   unbundleX s = s
 
 instance Bundle (a,b) where
-  type Unbundled  clk (a,b) = (Signal clk a, Signal clk b)
-  type UnbundledX clk (a,b) = (Signal clk (X a), Signal clk (X b))
+  type Unbundled  domain (a,b) = (Signal domain a, Signal domain b)
+  type UnbundledX domain (a,b) = (Signal domain (X a), Signal domain (X b))
   bundle (x,y)  = liftA2 (,) x y
   unbundle xy   = (fst <$> xy, snd <$> xy)
   bundleX (x,y) = liftA2 (liftA2 (,)) x y
@@ -157,15 +168,15 @@ instance Bundle (a,b) where
 We can then model a dflipflop (without reset) like so:
 
 ```haskell
-delay :: SClock clk -> Signal clk a -> Signal clk (X a)
-delay _ s = X :- (toX <$> s)
+delay :: Signal domain a -> Signal domain (X a)
+delay s = X :- (toX <$> s)
 ```
 
 ***
 ### 2.1.2 Catching `undefined`
 
-So while working on explicit reset lines (described later), I noticed that working with explicitly modeled undefined works out pretty terribly as it starts to creep up everywhere once it is introduced.
-But let's go back to the original problem definition (+extra emphasis):
+So while working on explicit reset lines (described later), I noticed that working with an explicitly modeled `undefined` works out pretty terribly as it starts to creep up everywhere once it is introduced.
+So let's go back to the original problem definition (+extra emphasis):
 
 * Memory primitives with no reset, such as [blockRam](https://github.com/clash-lang/clash-prelude/blob/f5f870c0f9b8328613e1aac9d729b870a7ae7f2c/src/CLaSH/Prelude/BlockRam.hs#L527), have their memory content initialised to `undefined`. The problem with `undefined` is that __evaluating__ it leads to `Error: undefined`
 
