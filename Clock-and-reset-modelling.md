@@ -206,9 +206,6 @@ throwX s = throw (X s)
 showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
 showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
 
-showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
-showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
-
 showsX :: ShowX a => a -> ShowS
 showsX = showsPrecX 0
 
