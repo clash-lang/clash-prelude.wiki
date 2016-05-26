@@ -239,6 +239,39 @@ instance ShowX a => ShowX [a] where
 
 instance ShowX a => ShowX (Signal domain a) where
   showsPrecX _ = showListX . toList
+
+printX :: ShowX a => a -> IO ()
+printX = putStrLn . showX
+```
+
+The way this works is that we use `throwX "message"`, instead of `error "undefined"` or `undefined`, at places where a value it _undefined_, but is not really a failure/error state of the circuit.
+
+So we can now define `delay` as:
+
+```haskell
+delay :: Signal domain a -> Signal domain a
+delay s = throwX "delay: initial value undefined" :- s
+```
+
+Now, when we use the normal `show` function we get:
+
+```
+*Signal> show (delay (pure True))
+"[*** Exception: delay: initial value undefined
+``` 
+
+But when we use `showX`, we see:
+
+```
+*Signal> take 20 $ showX (delay (pure True))
+"[X,True,True,True,Tr"
+```
+
+Also, by starting the interactive interpreter with the `-interactive-print=Signal.printX` flag, the default printing behaviour is to use `showX` instead of `show`:
+
+```
+*Signal> take 5 $ toList $ delay (pure True)
+[X,True,True,True,True]
 ```
 
 ## 2.2 Explicit clock lines
