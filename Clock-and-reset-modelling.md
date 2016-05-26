@@ -145,7 +145,7 @@ class Bundle a where
   bundle s = s
 
   unbundle :: Signal domain a -> Unbundled domain a
-  default unbundle :: Signal domain -> Signal domain a
+  default unbundle :: Signal domain a -> Signal domain a
   unbundle s = s
 
   bundleX :: UnbundledX domain a -> Signal domain (X a)
