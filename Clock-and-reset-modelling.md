@@ -489,66 +489,14 @@ toSyncReset :: Signal domain Bool -> Reset Synchronous domain
 toSyncReset r = Sync r
 ```
 
-We can then define a reset synchroniser for using the _unsafe_ methods:
+We can then define a reset synchroniser using the "unsafe" methods:
 
 ```haskell
-resetSynchroniser_unsafe :: Reset Asynchronous domain -> Clock clk -> Reset Asynchronous clk
-resetSynchroniser_unsafe r c =
+resetSynchroniser :: Reset Asynchronous domain -> Clock domain -> Reset Asynchronous domain
+resetSynchroniser r c =
   let r1 = register' r c False (pure True)
       r2 = register' r c False r1
   in  unsafeToAsyncReset r2
-```
-
-Alternatively, we can use a _Rank2_ type in which we can use asynchronous resets somewhat "safely". Using this rank2-trick, signals derived from the asynchronous resets cannot escape the `ResetM` environment, nor can signals from outside enter the `ResetM` environment.
-
-```haskell
--- Constructor are not exported
-newtype ResetM s a      = ResetM a
-newtype SSignal s clk a = SSignal (Signal clk a)
-  deriving (Functor, Applicative)
-
-runResetM :: (forall s . ResetM s a) -> a
-runResetM = coerce
-{-# INLINE runResetM #-}
-
-instance Functor (ResetM s) where
-  fmap = coerce
-  {-# INLINE fmap #-}
-
-instance Applicative (ResetM s) where
-  pure  = ResetM
-  {-# INLINE pure #-}
-  (<*>) = coerce
-  {-# INLINE (<*>) #-}
-
-instance Monad (ResetM s) where
-  (ResetM m) >>= k = k m
-
-registerR :: SReset reset clk -> SClock clk -> a -> SSignal s clk a 
-          -> ResetM s (SSignal s clk (X a))
-registerR r s i (SSignal d) = ResetM (SSignal (register' r s i d))
-
-unsafeSynchronizerR :: forall (clk1 :: Clock) (clk2 :: Clock) a s nm1 r1 nm2 r2 .
-                       (clk1 ~ ('Clk nm1 r1), clk2 ~ ('Clk nm2 r2), KnownNat r1, KnownNat r2)
-                    => SSignal s clk1 a
-                    -> ResetM s (SSignal s clk2 a)
-unsafeSynchronizerR (SSignal s) = ResetM (SSignal (unsafeSynchronizer @clk1 @clk2 s))
-
-fromAsyncReset :: SReset Asynchronous clk -> ResetM s (SSignal s clk Bool)
-fromAsyncReset (Async r) = ResetM (SSignal r)
-
-toAsyncReset :: SSignal s clk Bool -> ResetM s (SReset Asynchronous clk)
-toAsyncReset (SSignal r) = ResetM (Async r)
-```
-
-We can use these "safe" methods to build the reset synchroniser again:
-
-```haskell
-resetSynchroniser :: SReset Asynchronous clk -> SClock clk -> SReset Asynchronous clk
-resetSynchroniser r c = runResetM $ do
-  r1 <- registerR r c False (pure True)
-  r2 <- registerR r c False (fromX <$> r1)
-  toAsyncReset (fromX <$> r2)
 ```
 
 And some more prelude functions using the new clock/reset lines:
