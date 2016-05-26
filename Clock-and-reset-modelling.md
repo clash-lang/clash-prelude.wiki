@@ -564,6 +564,14 @@ CallStack (from HasCallStack):
   error, called at Signal.hs:51:32 in main:Signal
 ```
 
+# 3. No shadowing policy for clocks and resets
+
+When clock and reset lines were implicitly routed by the CLaSH compiler, there was an implicit uniqueness constraint on the clock and reset lines.
+Meta-stability-safety "guarantees" of CLaSH's type-system were based on the uniqueness of clock and reset lines.
+But with explicit clock and reset lines, a user can (accidentally) circumvent these safety checks.
+
+We need to add some no-shadowing checks to the CLaSH compiler, so that during synthesis we get errors/warnings if there are two variables that represent the same clock/reset line.
+
 # Appendix A: `Signal.hs`
 
 The complete `Signal.hs` file:
