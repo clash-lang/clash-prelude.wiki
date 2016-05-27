@@ -318,7 +318,9 @@ data Clock (clockKind :: ClockKind) (domain :: Domain) where
   Clock :: { clkEn :: Signal domain Bool } -> Clock Original domain
 ```
 
-and have the `register` function only update its state when the clock is active:
+See [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets) why we make the `ClockKind` distinction. 
+
+The `register` function then only update its state when the clock is active:
 
 ```haskell
 import Control.Applicative
