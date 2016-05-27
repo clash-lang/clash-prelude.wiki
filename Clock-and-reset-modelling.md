@@ -193,6 +193,7 @@ So what we can do is make a new `Exception` type, `X`, and a special `ShowX` typ
 
 ```haskell
 import Data.Coerce
+import GHC.Stack
 import Control.Exception
 import System.IO.Unsafe
 
@@ -203,8 +204,8 @@ instance Show X where
 
 instance Exception X
 
-throwX :: String -> a
-throwX s = throw (X s)
+throwX :: HasCallStack => String -> a
+throwX msg = throw (X (msg ++ "\n" ++ prettyCallStack callStack))
 
 showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
 showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
@@ -253,7 +254,7 @@ So we can now define `delay` as:
 
 ```haskell
 delay :: Signal domain a -> Signal domain a
-delay s = throwX "delay: initial value undefined" :- s
+delay s = withFrozenCallStack (throwX "delay': initial value undefined") :- s
 ```
 
 Now, when we use the normal `show` function we get:
@@ -261,6 +262,8 @@ Now, when we use the normal `show` function we get:
 ```
 *Signal> show (delay (pure True))
 "[*** Exception: delay: initial value undefined
+CallStack (from HasCallStack):
+  delay, called at <interactive>:10:7 in interactive:Ghci1
 ``` 
 
 But when we use `showX`, we see:
@@ -302,8 +305,6 @@ because the current default behaviour would show:
 *Signal> x
 X
 ```
-
-Also, we need to add stack traces to `throwX` so that we can quickly find our where our `X` is coming from in case the `X` is turning up unexpectedly.
 
 ## 2.2 Explicit clock lines
 As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for things like PLLs to be "normal" primitives we can model clock lines explicitly. When we do this, we can also model clock gating at the same time.
@@ -587,26 +588,38 @@ We need to add some no-shadowing checks to the CLaSH compiler, so that during sy
 The complete `Signal.hs` file:
 
 ```haskell
-{-# LANGUAGE DataKinds, KindSignatures, GADTs, GeneralizedNewtypeDeriving,
-             ImplicitParams, TypeOperators, DefaultSignatures, TypeFamilies,
-             TypeFamilyDependencies, ScopedTypeVariables, ExplicitForAll,
-             RankNTypes, NoMonomorphismRestriction, TypeApplications #-}
+{-# LANGUAGE DataKinds              #-}
+{-# LANGUAGE DefaultSignatures      #-}
+{-# LANGUAGE GADTs                  #-}
+{-# LANGUAGE ImplicitParams         #-}
+{-# LANGUAGE KindSignatures         #-}
+{-# LANGUAGE RankNTypes             #-}
+{-# LANGUAGE ScopedTypeVariables    #-}
+{-# LANGUAGE TypeApplications       #-}
+{-# LANGUAGE TypeFamilies           #-}
+{-# LANGUAGE TypeFamilyDependencies #-}
+{-# LANGUAGE TypeOperators          #-}
+
 module Signal where
 
 import Control.Applicative
 import Control.Exception
 import Data.Coerce
 import Data.Foldable
+import GHC.Stack
 import GHC.TypeLits
 import System.IO.Unsafe
+import Unsafe.Coerce
 
 data Domain = Domain { domainName :: Symbol, clockRate :: Nat }
 
 data Signal (domain :: Domain) a = a :- Signal domain a
 infixr 5 :-
 
-data Clock (domain :: Domain) where
-  Clock :: { clkEn :: Signal domain Bool } -> Clock domain
+data ClockKind = Original | Derived
+
+data Clock (clockKind :: ClockKind) (domain :: Domain) where
+  Clock :: { clkEn :: Signal domain Bool } -> Clock Original domain
 
 data ResetKind = Synchronous | Asynchronous
 
@@ -627,8 +640,8 @@ instance Applicative (Signal domain) where
   pure x = let s = x :- s in s
   (f :- fs) <*> ~(a :- as) = f a :- (fs <*> as)
 
-fromList :: [a] -> Signal domain a
-fromList = foldr (:-) (error "finite list")
+fromList :: HasCallStack => [a] -> Signal domain a
+fromList = foldr (:-) (withFrozenCallStack (error "finite list"))
 
 newtype X = X String
 
@@ -637,8 +650,8 @@ instance Show X where
 
 instance Exception X
 
-throwX :: String -> a
-throwX s = throw (X s)
+throwX :: HasCallStack => String -> a
+throwX msg = throw (X (msg ++ "\n" ++ prettyCallStack callStack))
 
 showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
 showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
@@ -683,33 +696,33 @@ printX x = putStrLn $ showX x
 mux :: Applicative f => f Bool -> f a -> f a -> f a
 mux = liftA3 (\b t f -> if b then t else f)
 
-register' :: Reset reset domain -> Clock domain -> a -> Signal domain a -> Signal domain a
+register' :: HasCallStack => Reset reset domain -> Clock clk domain -> a -> Signal domain a -> Signal domain a
 register' (Sync r) (Clock en) i d =
   let q  = reg q'
       q' = mux en d' q
       d' = mux (not <$> r) (pure i) d
   in  q
-  where reg s = throwX "register': initial value undefined" :- s
+  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
 register' (Async r) (Clock en) i d =
   let q  = reg q'
       q' = mux en d q
   in  mux (not <$> r) (pure i) q
-  where reg s = throwX "register': initial value undefined" :- s
+  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
 
-register :: (?reset :: Reset reset domain, ?clk :: Clock domain)
+register :: (?reset :: Reset reset domain, ?clk :: Clock clkKind domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
-delay' :: Clock domain -> Signal domain a -> Signal domain a
+delay' :: HasCallStack => Clock clk domain -> Signal domain a -> Signal domain a
 delay' (Clock en) d =
   let q  = reg q'
-      q' = mux en q d
+      q' = mux en d q
   in  q
-  where reg s = throwX "delay': initial value undefined" :- s
+  where reg s = withFrozenCallStack (throwX "delay': initial value undefined") :- s
 
-delay :: (?clk :: Clock domain) => Signal domain a -> Signal domain a
+delay :: (?clk :: Clock clkKind domain) => Signal domain a -> Signal domain a
 delay = delay' ?clk
 
 unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
@@ -718,8 +731,8 @@ unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
                    -> Signal dom2 a
 unsafeSynchronizer = undefined -- no need to implement it right now
 
-clockGate :: Clock domain -> Signal domain Bool -> Clock domain
-clockGate (Clock en) en' = Clock ((&&) <$> en <*> en')
+clockGate :: Clock clk domain -> Signal domain Bool -> Clock Derived domain
+clockGate (Clock en) en' = unsafeCoerce (Clock ((&&) <$> en <*> en'))
 
 data SNat :: Nat -> * where
   SNat :: KnownNat n => SNat n
@@ -728,9 +741,9 @@ pll :: forall numerator denominator x y nm .
        ((x * numerator) ~ (y * denominator), KnownNat x, KnownNat y)
     => SNat numerator
     -> SNat denominator
-    -> Signal ('Domain nm x) Bool
-    -> Clock ('Domain nm y)
-pll num denom en = Clock (unsafeSynchronizer @('Domain nm x) @('Domain nm y) en)
+    -> Clock Original ('Domain nm x)
+    -> Clock Original ('Domain nm y)
+pll num denom _ = Clock (pure True)
 
 -- It is HIGHLY unsafe to treat Asynchronous resets as Bool signals due to:
 -- * meta-stability
@@ -751,7 +764,7 @@ fromSyncReset (Sync r) = r
 toSyncReset :: Signal domain Bool -> Reset Synchronous domain
 toSyncReset r = Sync r
 
-resetSynchroniser :: Reset Asynchronous domain -> Clock domain -> Reset Asynchronous domain
+resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain -> Reset Asynchronous domain
 resetSynchroniser r c =
   let r1 = register' r c False (pure True)
       r2 = register' r c False r1
@@ -774,24 +787,23 @@ instance Bundle (a,b) where
   bundle (x,y)  = liftA2 (,) x y
   unbundle xy   = (fst <$> xy, snd <$> xy)
 
-mealy' :: Reset reset clk -> Clock clk -> (s -> i -> (s,o)) -> s -> Signal clk i -> Signal clk o
+mealy' :: Reset reset domain -> Clock clk domain -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
 mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
                                 s      = register' res clk iS s'
                             in  o
 
-mealy :: (?res :: Reset reset clk, ?clk :: Clock clk)
+mealy :: (?res :: Reset reset domain, ?clk :: Clock clk domain)
       => (s -> i -> (s,o))
       -> s
-      -> Signal clk i
-      -> Signal clk o
+      -> Signal domain i
+      -> Signal domain o
 mealy = mealy' ?res ?clk
 
 type System = 'Domain "system" 1000
 systemClock = Clock @System (pure True)
 systemReset = Async @System (False :- pure True)
 
-
-simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock System) => Signal System a -> Signal System b)
+simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System a -> Signal System b)
          -> [a] -> [b]
 simulate f xs = let ?clk = systemClock in
                 let ?res = systemReset
@@ -801,6 +813,7 @@ macT s (x,y) = (s',s)
   where
     s' = s + (x * y)
 
+mac :: (?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System (Int,Int) -> Signal System Int
 mac = mealy macT 0
 
 testMac = simulate mac [(1,1),(2,2),(3,3),(4,4)]
