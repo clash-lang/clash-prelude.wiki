@@ -476,7 +476,8 @@ register' (Async r) (Clock en) i d =
   in  mux (not <$> r) (pure i) q
   where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
-register :: (?reset :: Reset reset domain, ?clk :: Clock clkKind domain)
+
+register :: (?reset :: Reset reset domain, ?clk :: Clock clk domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
@@ -711,7 +712,7 @@ register' (Async r) (Clock en) i d =
   where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
 
-register :: (?reset :: Reset reset domain, ?clk :: Clock clkKind domain)
+register :: (?reset :: Reset reset domain, ?clk :: Clock clk domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
@@ -722,7 +723,7 @@ delay' (Clock en) d =
   in  q
   where reg s = withFrozenCallStack (throwX "delay': initial value undefined") :- s
 
-delay :: (?clk :: Clock clkKind domain) => Signal domain a -> Signal domain a
+delay :: (?clk :: Clock clk domain) => Signal domain a -> Signal domain a
 delay = delay' ?clk
 
 unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
