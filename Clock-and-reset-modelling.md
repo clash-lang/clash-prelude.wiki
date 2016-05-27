@@ -311,8 +311,10 @@ As proposed in https://github.com/clash-lang/clash-prelude/pull/36, in order for
 We can do this by embedding a signal of type `Bool` in the clock line, which indicates whether the clock line is active or inactive/gated:
 
 ```haskell
-data Clock (domain :: Domain) where
-  Clock :: { clkEn :: Signal domain Bool } -> Clock domain
+data ClockKind = Original | Derived
+
+data Clock (clockKind :: ClockKind) (domain :: Domain) where
+  Clock :: { clkEn :: Signal domain Bool } -> Clock Original domain
 ```
 
 and have the `register` function only update its state when the clock is active:
@@ -323,7 +325,7 @@ import Control.Applicative
 mux :: Applicative f => f Bool -> f a -> f a -> f a
 mux = liftA3 (\b t f -> if b then t else f)
 
-register' :: Clock domain -> a -> Signal domain a -> Signal domain a
+register' :: Clock clk domain -> a -> Signal domain a -> Signal domain a
 register' (Clock en) i d =
   let q  = reg q'
       q' = mux en d q
@@ -371,8 +373,10 @@ unsafeSynchronizer @System @VGA :: Signal System a -> Signal VGA a
 Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
 
 ```haskell
-clockGate :: Clock domain -> Signal domain Bool -> Clock domain
-clockGate (Clock en) en' = Clock ((&&) <$> en <*> en')
+import Unsafe.Coerce
+
+clockGate :: Clock clk domain -> Signal domain Bool -> Clock Derived domain
+clockGate (Clock en) en' = unsafeCoerce (Clock ((&&) <$> en <*> en'))
 ```
 
 ***
@@ -387,9 +391,9 @@ pll :: forall numerator denominator x y nm .
        ((x * numerator) ~ (y * denominator), KnownNat x, KnownNat y)
     => SNat numerator
     -> SNat denominator
-    -> Signal ('Domain nm x) Bool
-    -> Clock ('Domain nm y)
-pll num denom en = Clock (unsafeSynchronizer @('Domain nm x) @('Domain nm y) en)
+    -> Clock Original ('Domain nm x)
+    -> Clock Original ('Domain nm y)
+pll num denom _ = Clock (pure True)
 ```
 
 ***
@@ -398,7 +402,7 @@ pll num denom en = Clock (unsafeSynchronizer @('Domain nm x) @('Domain nm y) en)
 Using implicit parameters, we can implicitly (at the term-level) route clock signals:
 
 ```haskell
-register :: (?clk :: Clock domain) => a -> Signal domain a -> Signal domain a
+register :: (?clk :: Clock clk domain) => a -> Signal domain a -> Signal domain a
 register = register' ?clk
 ```
 
@@ -407,7 +411,7 @@ And use `register'` without having to provide the `Clock` argument:
 ```
 *Signal> :t register True
 register True
-  :: (?clk::Clock domain) => Signal domain Bool -> Signal domain Bool
+  :: (?clk::Clock clk domain) => Signal domain Bool -> Signal domain Bool
 ```
 
 ## 2.3 Explicit reset lines
@@ -457,21 +461,21 @@ data Reset (resetKind :: ResetKind) (domain :: Domain) where
   Sync  :: Signal domain Bool -> Reset Synchronous  domain
   Async :: Signal domain Bool -> Reset Asynchronous domain
 
-register' :: Reset reset domain -> Clock domain -> a -> Signal domain a -> Signal domain a
+register' :: HasCallStack => Reset reset domain -> Clock clk domain -> a -> Signal domain a -> Signal domain a
 register' (Sync r) (Clock en) i d =
   let q  = reg q'
       q' = mux en d' q
       d' = mux (not <$> r) (pure i) d
   in  q
-  where reg s = throwX "register': initial value undefined" :- s
+  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
 register' (Async r) (Clock en) i d =
   let q  = reg q'
       q' = mux en d q
   in  mux (not <$> r) (pure i) q
-  where reg s = throwX "register': initial value undefined" :- s
+  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
-register :: (?reset :: Reset reset domain, ?clk :: Clock domain)
+register :: (?reset :: Reset reset domain, ?clk :: Clock clkKind domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
@@ -498,7 +502,7 @@ toSyncReset r = Sync r
 We can then define a reset synchroniser using the "unsafe" methods:
 
 ```haskell
-resetSynchroniser :: Reset Asynchronous domain -> Clock domain -> Reset Asynchronous domain
+resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain -> Reset Asynchronous domain
 resetSynchroniser r c =
   let r1 = register' r c False (pure True)
       r2 = register' r c False r1
@@ -525,16 +529,16 @@ instance Bundle (a,b) where
   bundle (x,y)  = liftA2 (,) x y
   unbundle xy   = (fst <$> xy, snd <$> xy)
 
-mealy' :: Reset reset clk -> Clock clk -> (s -> i -> (s,o)) -> s -> Signal clk i -> Signal clk o
+mealy' :: Reset reset domain -> Clock clk domain -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
 mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
                                 s      = register' res clk iS s'
                             in  o
 
-mealy :: (?res :: Reset reset clk, ?clk :: Clock clk)
+mealy :: (?res :: Reset reset domain, ?clk :: Clock clk domain)
       => (s -> i -> (s,o))
       -> s
-      -> Signal clk i
-      -> Signal clk o
+      -> Signal domain i
+      -> Signal domain o
 mealy = mealy' ?res ?clk
 
 type System = 'Domain "system" 1000
@@ -542,7 +546,7 @@ systemClock = Clock @System (pure True)
 systemReset = Async @System (False :- pure True)
 
 
-simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock System) => Signal System a -> Signal System b)
+simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System a -> Signal System b)
          -> [a] -> [b]
 simulate f xs = let ?clk = systemClock in
                 let ?res = systemReset
