@@ -70,11 +70,17 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 The following language extensions are enabled for all the code that follows:
 
 ```haskell
-{-# LANGUAGE DataKinds, KindSignatures, GADTs, PatternSynonyms,
-             GeneralizedNewtypeDeriving, ImplicitParams,
-             TypeOperators, DefaultSignatures, TypeFamilies,
-             TypeFamilyDependencies, ScopedTypeVariables, ExplicitForAll,
-             RankNTypes, NoMonomorphismRestriction, TypeApplications #-}
+{-# LANGUAGE DataKinds              #-}
+{-# LANGUAGE DefaultSignatures      #-}
+{-# LANGUAGE GADTs                  #-}
+{-# LANGUAGE ImplicitParams         #-}
+{-# LANGUAGE KindSignatures         #-}
+{-# LANGUAGE RankNTypes             #-}
+{-# LANGUAGE ScopedTypeVariables    #-}
+{-# LANGUAGE TypeApplications       #-}
+{-# LANGUAGE TypeFamilies           #-}
+{-# LANGUAGE TypeFamilyDependencies #-}
+{-# LANGUAGE TypeOperators          #-}
 ```
 
 For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, however, instead of annotating the signal with its "clock", we annotate it with its "domain":
