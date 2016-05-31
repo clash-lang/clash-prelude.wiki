@@ -67,22 +67,6 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 * _feel free to add more problems with the clock/reset situation here_
 
 # 2. Ideas for CLaSH 0.7/1.0 (and later)
-The following language extensions are enabled for all the code that follows:
-
-```haskell
-{-# LANGUAGE DataKinds              #-}
-{-# LANGUAGE DefaultSignatures      #-}
-{-# LANGUAGE GADTs                  #-}
-{-# LANGUAGE ImplicitParams         #-}
-{-# LANGUAGE KindSignatures         #-}
-{-# LANGUAGE RankNTypes             #-}
-{-# LANGUAGE ScopedTypeVariables    #-}
-{-# LANGUAGE TypeApplications       #-}
-{-# LANGUAGE TypeFamilies           #-}
-{-# LANGUAGE TypeFamilyDependencies #-}
-{-# LANGUAGE TypeOperators          #-}
-```
-
 For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, however, instead of annotating the signal with its "clock", we annotate it with its "domain":
 
 ```haskell
@@ -178,10 +162,12 @@ delay :: Signal domain a -> Signal domain (X a)
 delay s = X :- (toX <$> s)
 ```
 
+While working on explicit reset lines (described later), I noticed that working with an explicitly modeled `undefined` works out pretty terribly as it starts to creep up everywhere once it is introduced.
+As such, this approach was abandoned.
+
 ***
 ### 2.1.2 Catching `undefined`
 
-So while working on explicit reset lines (described later), I noticed that working with an explicitly modeled `undefined` works out pretty terribly as it starts to creep up everywhere once it is introduced.
 So let's go back to the original problem definition (+extra emphasis):
 
 * Memory primitives with no reset, such as [blockRam](https://github.com/clash-lang/clash-prelude/blob/f5f870c0f9b8328613e1aac9d729b870a7ae7f2c/src/CLaSH/Prelude/BlockRam.hs#L527), have their memory content initialised to `undefined`. The problem with `undefined` is that __evaluating__ it leads to `Error: undefined`
@@ -192,9 +178,20 @@ This usually happens when we try to display the output of our circuits! (printin
 So what we can do is make a new `Exception` type, `X`, and a special `ShowX` type-class that prints `"X"` when it catches an `X` exception:
 
 ```haskell
-import Data.Coerce
-import GHC.Stack
+{-# LANGUAGE DefaultSignatures   #-}
+{-# LANGUAGE FlexibleContexts    #-}
+{-# LANGUAGE FlexibleInstances   #-}
+{-# LANGUAGE MagicHash           #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeOperators       #-}
+
+module ShowX where
+
 import Control.Exception
+import GHC.Exts
+import GHC.Generics
+import GHC.Show
+import GHC.Stack
 import System.IO.Unsafe
 
 newtype X = X String
@@ -205,10 +202,15 @@ instance Show X where
 instance Exception X
 
 throwX :: HasCallStack => String -> a
-throwX msg = throw (X (msg ++ "\n" ++ prettyCallStack callStack))
+throwX msg = throw (X ("X: " ++ msg ++ "\n" ++ prettyCallStack callStack))
 
-showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
-showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
+showXWith :: (a -> ShowS) -> a -> ShowS
+showXWith f x =
+  \s -> unsafePerformIO (catch (f <$> evaluate x <*> pure s)
+                               (\(X _) -> return ('X': s)))
+
+showsPrecXWith :: (Int -> a -> ShowS) -> Int -> a -> ShowS
+showsPrecXWith f n = showXWith (f n)
 
 showsX :: ShowX a => a -> ShowS
 showsX = showsPrecX 0
@@ -222,11 +224,11 @@ class ShowX a where
   showListX :: [a] -> ShowS
   showListX ls s = showListX__ showsX ls s
 
-  default showsPrecX :: Show a => Int -> a -> ShowS
-  showsPrecX n = showXWith (showsPrec n) ("X" ++)
+  default showsPrecX :: (Generic a, GShowX (Rep a)) => Int -> a -> ShowS
+  showsPrecX = genericShowsPrecX
 
 showListX__ :: (a -> ShowS) -> [a] -> ShowS
-showListX__ showx = showXWith go ("[X,X,..]" ++)
+showListX__ showx = showXWith go
   where
     go []     s = "[]" ++ s
     go (x:xs) s = '[' : showx x (showl xs)
@@ -234,18 +236,124 @@ showListX__ showx = showXWith go ("[X,X,..]" ++)
         showl []     = ']':s
         showl (y:ys) = ',' : showx y (showl ys)
 
-instance ShowX Bool
-instance ShowX Int
-instance ShowX Integer
+data ShowType = Rec        -- Record
+              | Tup        -- Tuple
+              | Pref       -- Prefix
+              | Inf String -- Infix
 
-instance ShowX a => ShowX [a] where
+genericShowsPrecX :: (Generic a, GShowX (Rep a)) => Int -> a -> ShowS
+genericShowsPrecX n = gshowsPrecX Pref n . from
+
+instance ShowX ()
+instance (ShowX a, ShowX b) => ShowX (a,b)
+instance (ShowX a, ShowX b, ShowX c) => ShowX (a,b,c)
+
+instance {-# OVERLAPPABLE #-} ShowX a => ShowX [a] where
   showsPrecX _ = showListX
 
-instance ShowX a => ShowX (Signal domain a) where
-  showsPrecX _ = showListX . toList
+instance ShowX Bool
+
+instance ShowX Double where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance (ShowX a, ShowX b) => ShowX (Either a b)
+
+instance ShowX Float where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance ShowX Int where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance ShowX Integer where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance ShowX a => ShowX (Maybe a)
+
+instance {-# OVERLAPPING #-} ShowX String where
+  showsPrecX = showsPrecXWith showsPrec
+
+class GShowX f where
+  gshowsPrecX :: ShowType -> Int -> f a -> ShowS
+  isNullary   :: f a -> Bool
+  isNullary = error "generic showX (isNullary): unnecessary case"
+
+instance GShowX U1 where
+  gshowsPrecX _ _ U1 = id
+  isNullary _ = True
+
+instance (ShowX c) => GShowX (K1 i c) where
+  gshowsPrecX _ n (K1 a) = showsPrecX n a
+  isNullary _ = False
+
+instance (GShowX a, Constructor c) => GShowX (M1 C c a) where
+  gshowsPrecX _ n c@(M1 x) =
+    case fixity of
+      Prefix ->
+        showParen (n > appPrec && not (isNullary x))
+          ( (if conIsTuple c then id else showString (conName c))
+          . (if isNullary x || conIsTuple c then id else showString " ")
+          . showBraces t (gshowsPrecX t appPrec x))
+      Infix _ m -> showParen (n > m) (showBraces t (gshowsPrecX t m x))
+      where fixity = conFixity c
+            t = if conIsRecord c then Rec else
+                  case conIsTuple c of
+                    True -> Tup
+                    False -> case fixity of
+                                Prefix    -> Pref
+                                Infix _ _ -> Inf (show (conName c))
+            showBraces :: ShowType -> ShowS -> ShowS
+            showBraces Rec     p = showChar '{' . p . showChar '}'
+            showBraces Tup     p = showChar '(' . p . showChar ')'
+            showBraces Pref    p = p
+            showBraces (Inf _) p = p
+
+            conIsTuple :: C1 c f p -> Bool
+            conIsTuple y = tupleName (conName y) where
+              tupleName ('(':',':_) = True
+              tupleName _           = False
+
+instance (Selector s, GShowX a) => GShowX (M1 S s a) where
+  gshowsPrecX t n s@(M1 x) | selName s == "" =   gshowsPrecX t n x
+                           | otherwise       =   showString (selName s)
+                                               . showString " = "
+                                               . gshowsPrecX t 0 x
+  isNullary (M1 x) = isNullary x
+
+instance (GShowX a) => GShowX (M1 D d a) where
+  gshowsPrecX t = showsPrecXWith go
+    where go n (M1 x) = gshowsPrecX t n x
+
+instance (GShowX a, GShowX b) => GShowX (a :+: b) where
+  gshowsPrecX t n (L1 x) = gshowsPrecX t n x
+  gshowsPrecX t n (R1 x) = gshowsPrecX t n x
+
+instance (GShowX a, GShowX b) => GShowX (a :*: b) where
+  gshowsPrecX t@Rec     n (a :*: b) =
+    gshowsPrecX t n     a . showString ", " . gshowsPrecX t n     b
+  gshowsPrecX t@(Inf s) n (a :*: b) =
+    gshowsPrecX t n     a . showString s    . gshowsPrecX t n     b
+  gshowsPrecX t@Tup     n (a :*: b) =
+    gshowsPrecX t n     a . showChar ','    . gshowsPrecX t n     b
+  gshowsPrecX t@Pref    n (a :*: b) =
+    gshowsPrecX t (n+1) a . showChar ' '    . gshowsPrecX t (n+1) b
+
+  -- If we have a product then it is not a nullary constructor
+  isNullary _ = False
+
+-- Unboxed types
+instance GShowX UChar where
+  gshowsPrecX _ _ (UChar c)   = showsPrec 0 (C# c) . showChar '#'
+instance GShowX UDouble where
+  gshowsPrecX _ _ (UDouble d) = showsPrec 0 (D# d) . showString "##"
+instance GShowX UFloat where
+  gshowsPrecX _ _ (UFloat f)  = showsPrec 0 (F# f) . showChar '#'
+instance GShowX UInt where
+  gshowsPrecX _ _ (UInt i)    = showsPrec 0 (I# i) . showChar '#'
+instance GShowX UWord where
+  gshowsPrecX _ _ (UWord w)   = showsPrec 0 (W# w) . showString "##"
 
 printX :: ShowX a => a -> IO ()
-printX = putStrLn . showX
+printX x = putStrLn $ showX x
 ```
 
 The way this works is that we use `throwX "message"`, instead of `error "undefined"` or `undefined`, at places where a value it _undefined_, but is not really a failure/error state of the circuit.
@@ -278,32 +386,6 @@ Also, by starting the interactive interpreter with the `-interactive-print=Signa
 ```
 *Signal> take 5 $ toList $ delay (pure True)
 [X,True,True,True,True]
-```
-
-What still needs to happen is to have a better `showsPrecX` default based on `GHC.Generics` so that given: 
-
-```haskell
-instance Show a => ShowX (Maybe a)
-```
-
-evaluating the following `x`:
-
-```haskell
-x = Just (throwX "undefined" :: Int)
-```
-
-gives:
-
-```
-*Signal> x 
-Just X
-```
-
-because the current default behaviour would show:
-
-```
-*Signal> x
-X
 ```
 
 ## 2.2 Explicit clock lines
@@ -586,65 +668,26 @@ But with explicit clock and reset lines, a user can (accidentally) circumvent th
 
 We need to add some no-shadowing checks to the CLaSH compiler, so that during synthesis we get errors/warnings if there are two variables that represent the same clock/reset line.
 
-# Appendix A: `Signal.hs`
+# Appendix A: complete definitions
 
-The complete `Signal.hs` file:
+The complete `ShowX.hs` file:
 
 ```haskell
-{-# LANGUAGE DataKinds              #-}
-{-# LANGUAGE DefaultSignatures      #-}
-{-# LANGUAGE GADTs                  #-}
-{-# LANGUAGE ImplicitParams         #-}
-{-# LANGUAGE KindSignatures         #-}
-{-# LANGUAGE RankNTypes             #-}
-{-# LANGUAGE ScopedTypeVariables    #-}
-{-# LANGUAGE TypeApplications       #-}
-{-# LANGUAGE TypeFamilies           #-}
-{-# LANGUAGE TypeFamilyDependencies #-}
-{-# LANGUAGE TypeOperators          #-}
+{-# LANGUAGE DefaultSignatures   #-}
+{-# LANGUAGE FlexibleContexts    #-}
+{-# LANGUAGE FlexibleInstances   #-}
+{-# LANGUAGE MagicHash           #-}
+{-# LANGUAGE ScopedTypeVariables #-}
+{-# LANGUAGE TypeOperators       #-}
 
-module Signal where
+module ShowX where
 
-import Control.Applicative
 import Control.Exception
-import Data.Coerce
-import Data.Foldable
+import GHC.Exts
+import GHC.Generics
+import GHC.Show
 import GHC.Stack
-import GHC.TypeLits
 import System.IO.Unsafe
-import Unsafe.Coerce
-
-data Domain = Domain { domainName :: Symbol, clockRate :: Nat }
-
-data Signal (domain :: Domain) a = a :- Signal domain a
-infixr 5 :-
-
-data ClockKind = Original | Derived
-
-data Clock (clockKind :: ClockKind) (domain :: Domain) where
-  Clock :: { clkEn :: Signal domain Bool } -> Clock Original domain
-
-data ResetKind = Synchronous | Asynchronous
-
-data Reset (resetKind :: ResetKind) (domain :: Domain) where
-  Sync  :: Signal domain Bool -> Reset Synchronous  domain
-  Async :: Signal domain Bool -> Reset Asynchronous domain
-
-instance Foldable (Signal domain) where
-  foldr f z (a :- s) = a `f` (foldr f z s)
-
-instance Show a => Show (Signal domain a) where
-  showsPrec _ = showList . toList
-
-instance Functor (Signal domain) where
-  fmap f (s :- ss) = f s :- fmap f ss
-
-instance Applicative (Signal domain) where
-  pure x = let s = x :- s in s
-  (f :- fs) <*> ~(a :- as) = f a :- (fs <*> as)
-
-fromList :: HasCallStack => [a] -> Signal domain a
-fromList = foldr (:-) (withFrozenCallStack (error "finite list"))
 
 newtype X = X String
 
@@ -654,10 +697,15 @@ instance Show X where
 instance Exception X
 
 throwX :: HasCallStack => String -> a
-throwX msg = throw (X (msg ++ "\n" ++ prettyCallStack callStack))
+throwX msg = throw (X ("X: " ++ msg ++ "\n" ++ prettyCallStack callStack))
 
-showXWith :: (a -> ShowS) -> ShowS -> a -> ShowS
-showXWith f s x = \s' -> unsafePerformIO (catch (evaluate (f x s')) (\(X _) -> return (s s')))
+showXWith :: (a -> ShowS) -> a -> ShowS
+showXWith f x =
+  \s -> unsafePerformIO (catch (f <$> evaluate x <*> pure s)
+                               (\(X _) -> return ('X': s)))
+
+showsPrecXWith :: (Int -> a -> ShowS) -> Int -> a -> ShowS
+showsPrecXWith f n = showXWith (f n)
 
 showsX :: ShowX a => a -> ShowS
 showsX = showsPrecX 0
@@ -671,11 +719,11 @@ class ShowX a where
   showListX :: [a] -> ShowS
   showListX ls s = showListX__ showsX ls s
 
-  default showsPrecX :: Show a => Int -> a -> ShowS
-  showsPrecX n = showXWith (showsPrec n) ("X" ++)
+  default showsPrecX :: (Generic a, GShowX (Rep a)) => Int -> a -> ShowS
+  showsPrecX = genericShowsPrecX
 
 showListX__ :: (a -> ShowS) -> [a] -> ShowS
-showListX__ showx = showXWith go ("[X,X,..]" ++)
+showListX__ showx = showXWith go
   where
     go []     s = "[]" ++ s
     go (x:xs) s = '[' : showx x (showl xs)
@@ -683,49 +731,222 @@ showListX__ showx = showXWith go ("[X,X,..]" ++)
         showl []     = ']':s
         showl (y:ys) = ',' : showx y (showl ys)
 
-instance ShowX Bool
-instance ShowX Int
-instance ShowX Integer
+data ShowType = Rec        -- Record
+              | Tup        -- Tuple
+              | Pref       -- Prefix
+              | Inf String -- Infix
 
-instance ShowX a => ShowX [a] where
+genericShowsPrecX :: (Generic a, GShowX (Rep a)) => Int -> a -> ShowS
+genericShowsPrecX n = gshowsPrecX Pref n . from
+
+instance ShowX ()
+instance (ShowX a, ShowX b) => ShowX (a,b)
+instance (ShowX a, ShowX b, ShowX c) => ShowX (a,b,c)
+
+instance {-# OVERLAPPABLE #-} ShowX a => ShowX [a] where
   showsPrecX _ = showListX
 
-instance ShowX a => ShowX (Signal domain a) where
-  showsPrecX _ = showListX . toList
+instance ShowX Bool
+
+instance ShowX Double where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance (ShowX a, ShowX b) => ShowX (Either a b)
+
+instance ShowX Float where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance ShowX Int where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance ShowX Integer where
+  showsPrecX = showsPrecXWith showsPrec
+
+instance ShowX a => ShowX (Maybe a)
+
+instance {-# OVERLAPPING #-} ShowX String where
+  showsPrecX = showsPrecXWith showsPrec
+
+class GShowX f where
+  gshowsPrecX :: ShowType -> Int -> f a -> ShowS
+  isNullary   :: f a -> Bool
+  isNullary = error "generic showX (isNullary): unnecessary case"
+
+instance GShowX U1 where
+  gshowsPrecX _ _ U1 = id
+  isNullary _ = True
+
+instance (ShowX c) => GShowX (K1 i c) where
+  gshowsPrecX _ n (K1 a) = showsPrecX n a
+  isNullary _ = False
+
+instance (GShowX a, Constructor c) => GShowX (M1 C c a) where
+  gshowsPrecX _ n c@(M1 x) =
+    case fixity of
+      Prefix ->
+        showParen (n > appPrec && not (isNullary x))
+          ( (if conIsTuple c then id else showString (conName c))
+          . (if isNullary x || conIsTuple c then id else showString " ")
+          . showBraces t (gshowsPrecX t appPrec x))
+      Infix _ m -> showParen (n > m) (showBraces t (gshowsPrecX t m x))
+      where fixity = conFixity c
+            t = if conIsRecord c then Rec else
+                  case conIsTuple c of
+                    True -> Tup
+                    False -> case fixity of
+                                Prefix    -> Pref
+                                Infix _ _ -> Inf (show (conName c))
+            showBraces :: ShowType -> ShowS -> ShowS
+            showBraces Rec     p = showChar '{' . p . showChar '}'
+            showBraces Tup     p = showChar '(' . p . showChar ')'
+            showBraces Pref    p = p
+            showBraces (Inf _) p = p
+
+            conIsTuple :: C1 c f p -> Bool
+            conIsTuple y = tupleName (conName y) where
+              tupleName ('(':',':_) = True
+              tupleName _           = False
+
+instance (Selector s, GShowX a) => GShowX (M1 S s a) where
+  gshowsPrecX t n s@(M1 x) | selName s == "" =   gshowsPrecX t n x
+                           | otherwise       =   showString (selName s)
+                                               . showString " = "
+                                               . gshowsPrecX t 0 x
+  isNullary (M1 x) = isNullary x
+
+instance (GShowX a) => GShowX (M1 D d a) where
+  gshowsPrecX t = showsPrecXWith go
+    where go n (M1 x) = gshowsPrecX t n x
+
+instance (GShowX a, GShowX b) => GShowX (a :+: b) where
+  gshowsPrecX t n (L1 x) = gshowsPrecX t n x
+  gshowsPrecX t n (R1 x) = gshowsPrecX t n x
+
+instance (GShowX a, GShowX b) => GShowX (a :*: b) where
+  gshowsPrecX t@Rec     n (a :*: b) =
+    gshowsPrecX t n     a . showString ", " . gshowsPrecX t n     b
+  gshowsPrecX t@(Inf s) n (a :*: b) =
+    gshowsPrecX t n     a . showString s    . gshowsPrecX t n     b
+  gshowsPrecX t@Tup     n (a :*: b) =
+    gshowsPrecX t n     a . showChar ','    . gshowsPrecX t n     b
+  gshowsPrecX t@Pref    n (a :*: b) =
+    gshowsPrecX t (n+1) a . showChar ' '    . gshowsPrecX t (n+1) b
+
+  -- If we have a product then it is not a nullary constructor
+  isNullary _ = False
+
+-- Unboxed types
+instance GShowX UChar where
+  gshowsPrecX _ _ (UChar c)   = showsPrec 0 (C# c) . showChar '#'
+instance GShowX UDouble where
+  gshowsPrecX _ _ (UDouble d) = showsPrec 0 (D# d) . showString "##"
+instance GShowX UFloat where
+  gshowsPrecX _ _ (UFloat f)  = showsPrec 0 (F# f) . showChar '#'
+instance GShowX UInt where
+  gshowsPrecX _ _ (UInt i)    = showsPrec 0 (I# i) . showChar '#'
+instance GShowX UWord where
+  gshowsPrecX _ _ (UWord w)   = showsPrec 0 (W# w) . showString "##"
 
 printX :: ShowX a => a -> IO ()
 printX x = putStrLn $ showX x
+```
+
+The complete `Signal.hs` file:
+
+```haskell
+{-# LANGUAGE DataKinds              #-}
+{-# LANGUAGE DefaultSignatures      #-}
+{-# LANGUAGE GADTs                  #-}
+{-# LANGUAGE ImplicitParams         #-}
+{-# LANGUAGE KindSignatures         #-}
+{-# LANGUAGE PatternSynonyms        #-}
+{-# LANGUAGE RankNTypes             #-}
+{-# LANGUAGE ScopedTypeVariables    #-}
+{-# LANGUAGE TypeApplications       #-}
+{-# LANGUAGE TypeFamilies           #-}
+{-# LANGUAGE TypeFamilyDependencies #-}
+{-# LANGUAGE TypeOperators          #-}
+
+module Signal where
+
+import Control.Applicative
+import Data.Coerce
+import Data.Foldable
+import GHC.Stack
+import GHC.TypeLits
+
+import ShowX
+
+data Domain = Domain { domainName :: Symbol, clockRate :: Nat }
+
+data Signal (domain :: Domain) a = a :- Signal domain a
+infixr 5 :-
+
+data ClockKind = Original | Derived
+
+data Clock (clockKind :: ClockKind) (domain :: Domain) where
+  Clock' :: { clkEn :: Signal domain Bool } -> Clock clockKind domain
+
+pattern Clock :: Signal domain Bool -> Clock Original domain
+pattern Clock en <- Clock' en
+  where
+    Clock en = Clock' en
+
+data ResetKind = Synchronous | Asynchronous
+
+data Reset (resetKind :: ResetKind) (domain :: Domain) where
+  Sync  :: Signal domain Bool -> Reset Synchronous  domain
+  Async :: Signal domain Bool -> Reset Asynchronous domain
+
+instance Foldable (Signal domain) where
+  foldr f z (a :- s) = a `f` (foldr f z s)
+
+instance Show a => Show (Signal domain a) where
+  showsPrec _ = showList . toList
+
+instance ShowX a => ShowX (Signal clk a) where
+  showsPrecX _ = showListX . toList
+
+instance Functor (Signal domain) where
+  fmap f (s :- ss) = f s :- fmap f ss
+
+instance Applicative (Signal domain) where
+  pure x = let s = x :- s in s
+  (f :- fs) <*> ~(a :- as) = f a :- (fs <*> as)
+
+fromList :: HasCallStack => [a] -> Signal domain a
+fromList = foldr (:-) (withFrozenCallStack (error "finite list"))
 
 mux :: Applicative f => f Bool -> f a -> f a -> f a
 mux = liftA3 (\b t f -> if b then t else f)
 
 register' :: HasCallStack => Reset reset domain -> Clock clk domain -> a -> Signal domain a -> Signal domain a
-register' (Sync r) (Clock en) i d =
+register' (Sync r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d' q
       d' = mux (not <$> r) (pure i) d
   in  q
   where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
-register' (Async r) (Clock en) i d =
+register' (Async r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
   in  mux (not <$> r) (pure i) q
   where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
 
 
-register :: (?reset :: Reset reset domain, ?clk :: Clock clk domain)
+register :: (?reset :: Reset Asynchronous domain, ?clk :: Clock Original domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
 delay' :: HasCallStack => Clock clk domain -> Signal domain a -> Signal domain a
-delay' (Clock en) d =
+delay' (Clock' en) d =
   let q  = reg q'
       q' = mux en d q
   in  q
   where reg s = withFrozenCallStack (throwX "delay': initial value undefined") :- s
 
-delay :: (?clk :: Clock clk domain) => Signal domain a -> Signal domain a
+delay :: (?clk :: Clock Original domain) => Signal domain a -> Signal domain a
 delay = delay' ?clk
 
 unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
@@ -735,7 +956,7 @@ unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
 unsafeSynchronizer = undefined -- no need to implement it right now
 
 clockGate :: Clock clk domain -> Signal domain Bool -> Clock Derived domain
-clockGate (Clock en) en' = unsafeCoerce (Clock ((&&) <$> en <*> en'))
+clockGate (Clock' en) en' = (Clock' ((&&) <$> en <*> en'))
 
 data SNat :: Nat -> * where
   SNat :: KnownNat n => SNat n
@@ -795,7 +1016,7 @@ mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
                                 s      = register' res clk iS s'
                             in  o
 
-mealy :: (?res :: Reset reset domain, ?clk :: Clock clk domain)
+mealy :: (?res :: Reset Asynchronous domain, ?clk :: Clock Original domain)
       => (s -> i -> (s,o))
       -> s
       -> Signal domain i
@@ -804,7 +1025,7 @@ mealy = mealy' ?res ?clk
 
 type System = 'Domain "system" 1000
 systemClock = Clock @System (pure True)
-systemReset = Async @System (False :- pure True)
+systemReset = Async @System (True :- False :- pure True)
 
 simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System a -> Signal System b)
          -> [a] -> [b]
