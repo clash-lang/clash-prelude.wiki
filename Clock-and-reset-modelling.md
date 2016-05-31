@@ -494,7 +494,7 @@ register :: (?clk :: Clock Original domain)
 register = register' ?clk
 ```
 
-And use `register'` without having to provide the `Clock` argument:
+And use `register` without having to provide the `Clock` argument:
 
 ```
 *Signal> :t register True
@@ -550,22 +550,24 @@ data Reset (resetKind :: ResetKind) (domain :: Domain) where
   Sync  :: Signal domain Bool -> Reset Synchronous  domain
   Async :: Signal domain Bool -> Reset Asynchronous domain
 
-register' :: HasCallStack => Reset reset domain -> Clock clk domain -> a -> Signal domain a -> Signal domain a
-register' (Sync r) (Clock en) i d =
+register' :: HasCallStack => Reset reset domain -> Clock clk domain 
+          -> a -> Signal domain a -> Signal domain a
+register' (Sync r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d' q
       d' = mux (not <$> r) (pure i) d
   in  q
-  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
+  where reg s = withFrozenCallStack (throwX msg) :- s
+        msg   = "register': initial value undefined"
 
-register' (Async r) (Clock en) i d =
+register' (Async r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
   in  mux (not <$> r) (pure i) q
-  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
+  where reg s = withFrozenCallStack (throwX msg) :- s
+        msg   = "register': initial value undefined"
 
-
-register :: (?reset :: Reset reset domain, ?clk :: Clock clk domain)
+register :: (?reset :: Reset Asynchronous domain, ?clk :: Clock Original domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
 
@@ -592,7 +594,8 @@ toSyncReset r = Sync r
 We can then define a reset synchroniser using the "unsafe" methods:
 
 ```haskell
-resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain -> Reset Asynchronous domain
+resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain
+                  -> Reset Asynchronous domain
 resetSynchroniser r c =
   let r1 = register' r c False (pure True)
       r2 = register' r c False r1
@@ -618,13 +621,13 @@ instance Bundle (a,b) where
   type Unbundled  domain (a,b) = (Signal domain a, Signal domain b)
   bundle (x,y)  = liftA2 (,) x y
   unbundle xy   = (fst <$> xy, snd <$> xy)
-
-mealy' :: Reset reset domain -> Clock clk domain -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
+mealy' :: Reset reset domain -> Clock clk domain 
+       -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
 mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
                                 s      = register' res clk iS s'
                             in  o
 
-mealy :: (?res :: Reset reset domain, ?clk :: Clock clk domain)
+mealy :: (?res :: Reset Asynchronous domain, ?clk :: Clock Original domain)
       => (s -> i -> (s,o))
       -> s
       -> Signal domain i
@@ -633,10 +636,10 @@ mealy = mealy' ?res ?clk
 
 type System = 'Domain "system" 1000
 systemClock = Clock @System (pure True)
-systemReset = Async @System (False :- pure True)
+systemReset = Async @System (True :- False :- pure True)
 
-
-simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System a -> Signal System b)
+simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) 
+                   => Signal System a -> Signal System b)
          -> [a] -> [b]
 simulate f xs = let ?clk = systemClock in
                 let ?res = systemReset
@@ -890,7 +893,9 @@ data ClockKind = Original | Derived
 
 data Clock (clockKind :: ClockKind) (domain :: Domain) where
   Clock' :: { clkEn :: Signal domain Bool } -> Clock clockKind domain
+  -- ^ Will not be exported
 
+-- | Only the Clock pattern will be exported
 pattern Clock :: Signal domain Bool -> Clock Original domain
 pattern Clock en <- Clock' en
   where
@@ -924,20 +929,22 @@ fromList = foldr (:-) (withFrozenCallStack (error "finite list"))
 mux :: Applicative f => f Bool -> f a -> f a -> f a
 mux = liftA3 (\b t f -> if b then t else f)
 
-register' :: HasCallStack => Reset reset domain -> Clock clk domain -> a -> Signal domain a -> Signal domain a
+register' :: HasCallStack => Reset reset domain -> Clock clk domain
+          -> a -> Signal domain a -> Signal domain a
 register' (Sync r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d' q
       d' = mux (not <$> r) (pure i) d
   in  q
-  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
+  where reg s = withFrozenCallStack (throwX msg) :- s
+        msg   = "register': initial value undefined"
 
 register' (Async r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
   in  mux (not <$> r) (pure i) q
-  where reg s = withFrozenCallStack (throwX "register': initial value undefined") :- s
-
+  where reg s = withFrozenCallStack (throwX msg) :- s
+        msg   = "register': initial value undefined"
 
 register :: (?reset :: Reset Asynchronous domain, ?clk :: Clock Original domain)
          => a -> Signal domain a -> Signal domain a
@@ -948,13 +955,15 @@ delay' (Clock' en) d =
   let q  = reg q'
       q' = mux en d q
   in  q
-  where reg s = withFrozenCallStack (throwX "delay': initial value undefined") :- s
+  where reg s = withFrozenCallStack (throwX msg) :- s
+        msg   = "delay': initial value undefined"
 
 delay :: (?clk :: Clock Original domain) => Signal domain a -> Signal domain a
 delay = delay' ?clk
 
 unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
-                      (dom1 ~ ('Domain nm1 r1), dom2 ~ ('Domain nm2 r2), KnownNat r1, KnownNat r2)
+                      ( dom1 ~ ('Domain nm1 r1), dom2 ~ ('Domain nm2 r2)
+                      , KnownNat r1, KnownNat r2)
                    => Signal dom1 a
                    -> Signal dom2 a
 unsafeSynchronizer = undefined -- no need to implement it right now
@@ -992,7 +1001,8 @@ fromSyncReset (Sync r) = r
 toSyncReset :: Signal domain Bool -> Reset Synchronous domain
 toSyncReset r = Sync r
 
-resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain -> Reset Asynchronous domain
+resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain
+                  -> Reset Asynchronous domain
 resetSynchroniser r c =
   let r1 = register' r c False (pure True)
       r2 = register' r c False r1
@@ -1015,7 +1025,8 @@ instance Bundle (a,b) where
   bundle (x,y)  = liftA2 (,) x y
   unbundle xy   = (fst <$> xy, snd <$> xy)
 
-mealy' :: Reset reset domain -> Clock clk domain -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
+mealy' :: Reset reset domain -> Clock clk domain 
+       -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
 mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
                                 s      = register' res clk iS s'
                             in  o
@@ -1031,7 +1042,8 @@ type System = 'Domain "system" 1000
 systemClock = Clock @System (pure True)
 systemReset = Async @System (True :- False :- pure True)
 
-simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System a -> Signal System b)
+simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) 
+                   => Signal System a -> Signal System b)
          -> [a] -> [b]
 simulate f xs = let ?clk = systemClock in
                 let ?res = systemReset
@@ -1041,7 +1053,8 @@ macT s (x,y) = (s',s)
   where
     s' = s + (x * y)
 
-mac :: (?res :: Reset Asynchronous System, ?clk :: Clock Original System) => Signal System (Int,Int) -> Signal System Int
+mac :: (?res :: Reset Asynchronous System, ?clk :: Clock Original System) 
+    => Signal System (Int,Int) -> Signal System Int
 mac = mealy macT 0
 
 testMac = simulate mac [(1,1),(2,2),(3,3),(4,4)]
