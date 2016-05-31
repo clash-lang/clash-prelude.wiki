@@ -70,9 +70,6 @@ The CLaSH 0.6 situation with regards to clocks and resets has grown somewhat org
 For version 0.7/1.0 of CLaSH, we will keep using the 0.6 stream-of-values definition for signals, however, instead of annotating the signal with its "clock", we annotate it with its "domain":
 
 ```haskell
-import Data.Foldable
-import GHC.TypeLits
-
 data Domain = Domain { domainName :: Symbol, clockRate :: Nat }
 
 data Signal (domain :: Domain) a = a :- Signal domain a
@@ -397,10 +394,17 @@ We can do this by embedding a signal of type `Bool` in the clock line, which ind
 data ClockKind = Original | Derived
 
 data Clock (clockKind :: ClockKind) (domain :: Domain) where
-  Clock :: { clkEn :: Signal domain Bool } -> Clock Original domain
+  Clock' :: { clkEn :: Signal domain Bool } -> Clock clockKind domain
+  -- ^ Will not be exported
+
+-- | Only the Clock pattern will be exported
+pattern Clock :: Signal domain Bool -> Clock Original domain
+pattern Clock en <- Clock' en
+  where
+    Clock en = Clock' en
 ```
 
-See [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets) why we make the `ClockKind` distinction. 
+See [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets) why we make the `ClockKind` distinction, and why we have the `Clock` pattern synonym. 
 
 The `register` function then only update its state when the clock is active:
 
@@ -411,7 +415,7 @@ mux :: Applicative f => f Bool -> f a -> f a -> f a
 mux = liftA3 (\b t f -> if b then t else f)
 
 register' :: Clock clk domain -> a -> Signal domain a -> Signal domain a
-register' (Clock en) i d =
+register' (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
   in  q
@@ -436,16 +440,16 @@ Now that `Clocks` are _actual_ clock lines (and no longer just proxies for clock
 
 ```haskell
 unsafeSynchronizer :: forall (dom1 :: Domain) (dom2 :: Domain) a nm1 r1 nm2 r2 .
-                      (dom1 ~ ('Domain nm1 r1), dom2 ~ ('Domain nm2 r2), KnownNat r1, KnownNat r2)
+                      ( dom1 ~ ('Domain nm1 r1), dom2 ~ ('Domain nm2 r2)
+                      , KnownNat r1, KnownNat r2)
                    => Signal dom1 a
                    -> Signal dom2 a
 unsafeSynchronizer = undefined -- no need to implement it right now
 ```
 
-Now, the reason we use explicit forall, is so that we have full control in which order types can be applied using visible type applications. So we can then simply write using `-XTypeApplications`:
+Now, the reason we use explicit forall, is so that we have full control in which order types can be applied using visible type applications. So we can then simply write (using `-XTypeApplications`):
 
 ```
-*Signal> :set -XDataKinds -XTypeApplications
 *Signal> type System = 'Domain "System" 1000
 *Signal> type VGA = 'Domain "VGA" 200
 *Signal> :t unsafeSynchronizer @System @VGA
@@ -458,10 +462,8 @@ unsafeSynchronizer @System @VGA :: Signal System a -> Signal VGA a
 Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
 
 ```haskell
-import Unsafe.Coerce
-
 clockGate :: Clock clk domain -> Signal domain Bool -> Clock Derived domain
-clockGate (Clock en) en' = unsafeCoerce (Clock ((&&) <$> en <*> en'))
+clockGate (Clock' en) en' = Clock' ((&&) <$> en <*> en'))
 ```
 
 ***
@@ -487,7 +489,8 @@ pll num denom _ = Clock (pure True)
 Using implicit parameters, we can implicitly (at the term-level) route clock signals:
 
 ```haskell
-register :: (?clk :: Clock clk domain) => a -> Signal domain a -> Signal domain a
+register :: (?clk :: Clock Original domain) 
+         => a -> Signal domain a -> Signal domain a
 register = register' ?clk
 ```
 
@@ -496,7 +499,8 @@ And use `register'` without having to provide the `Clock` argument:
 ```
 *Signal> :t register True
 register True
-  :: (?clk::Clock clk domain) => Signal domain Bool -> Signal domain Bool
+  :: (?clk::Clock 'Original domain) =>
+     Signal domain Bool -> Signal domain Bool
 ```
 
 ## 2.3 Explicit reset lines
