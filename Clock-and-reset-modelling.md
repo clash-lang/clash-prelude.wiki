@@ -541,7 +541,11 @@ Now, there a some potential pitfalls with explicit reset-lines:
 __I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`. Until now, I haven't been able to think of one.__
 
 ***
-### 2.3.2 Stabs at a solution (not there yet)
+### 2.3.2 Best solution (so far)
+
+In combination with the idea described in [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets), the following "solves" the problems described in the previous section.
+
+We define reset lines using:
 
 ```haskell
 data ResetKind = Synchronous | Asynchronous
@@ -549,13 +553,17 @@ data ResetKind = Synchronous | Asynchronous
 data Reset (resetKind :: ResetKind) (domain :: Domain) where
   Sync  :: Signal domain Bool -> Reset Synchronous  domain
   Async :: Signal domain Bool -> Reset Asynchronous domain
+```
 
+Where we can distinguish asynchronous from synchronous reset lines at the type level.
+
+```
 register' :: HasCallStack => Reset reset domain -> Clock clk domain 
           -> a -> Signal domain a -> Signal domain a
 register' (Sync r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d' q
-      d' = mux (not <$> r) (pure i) d
+      d' = mux r d (pure i) -- negated reset
   in  q
   where reg s = withFrozenCallStack (throwX msg) :- s
         msg   = "register': initial value undefined"
@@ -563,7 +571,7 @@ register' (Sync r) (Clock' en) i d =
 register' (Async r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
-  in  mux (not <$> r) (pure i) q
+  in  mux r q i -- negated reset
   where reg s = withFrozenCallStack (throwX msg) :- s
         msg   = "register': initial value undefined"
 
@@ -934,7 +942,7 @@ register' :: HasCallStack => Reset reset domain -> Clock clk domain
 register' (Sync r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d' q
-      d' = mux (not <$> r) (pure i) d
+      d' = mux r d (pure i) -- negated reset
   in  q
   where reg s = withFrozenCallStack (throwX msg) :- s
         msg   = "register': initial value undefined"
@@ -942,7 +950,7 @@ register' (Sync r) (Clock' en) i d =
 register' (Async r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
-  in  mux (not <$> r) (pure i) q
+  in  mux r q (pure i) -- negated reset
   where reg s = withFrozenCallStack (throwX msg) :- s
         msg   = "register': initial value undefined"
 
