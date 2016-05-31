@@ -556,8 +556,9 @@ data Reset (resetKind :: ResetKind) (domain :: Domain) where
 ```
 
 Where we can distinguish asynchronous from synchronous reset lines at the type level.
+We can subsequently define the `register'` primitive as:
 
-```
+```haskell
 register' :: HasCallStack => Reset reset domain -> Clock clk domain 
           -> a -> Signal domain a -> Signal domain a
 register' (Sync r) (Clock' en) i d =
@@ -571,14 +572,20 @@ register' (Sync r) (Clock' en) i d =
 register' (Async r) (Clock' en) i d =
   let q  = reg q'
       q' = mux en d q
-  in  mux r q i -- negated reset
+  in  mux r q (pure i) -- negated reset
   where reg s = withFrozenCallStack (throwX msg) :- s
         msg   = "register': initial value undefined"
 
 register :: (?reset :: Reset Asynchronous domain, ?clk :: Clock Original domain)
          => a -> Signal domain a -> Signal domain a
 register = register' ?reset ?clk
+```
 
+With `register'`, the developer can now specify whether she wants an asynchronous reset or a synchronous reset. There is however no choice between negated and "normal" reset: the reset line is currently negated by default. An option would be to have two register primitives, one with a "normal" reset line, and another with a negated reset.
+
+One of the reasons to have explicit reset lines is so that a developer can define her own reset synchroniser. To do this, we need to be able to treat reset lines as "normal" Boolean values; there are however some caveats: 
+
+```haskell
 -- It is HIGHLY unsafe to treat Asynchronous resets as Bool signals due to:
 -- * meta-stability
 -- * combinational loops
@@ -599,7 +606,9 @@ toSyncReset :: Signal domain Bool -> Reset Synchronous domain
 toSyncReset r = Sync r
 ```
 
-We can then define a reset synchroniser using the "unsafe" methods:
+Prefix the conversion functions for asynchronous resets with the word _unsafe_ is hopefully a good enough measure to prevent accidental meta-stability by misuse of asynchronous reset lines.
+
+We can now finally define a reset synchroniser using the "unsafe" methods:
 
 ```haskell
 resetSynchroniser :: Reset Asynchronous domain -> Clock clk domain
@@ -610,7 +619,7 @@ resetSynchroniser r c =
   in  unsafeToAsyncReset r2
 ```
 
-And some more prelude functions using the new clock/reset lines:
+And here are more prelude functions using the new clock/reset lines:
 
 ```haskell
 class Bundle a where
