@@ -638,6 +638,7 @@ instance Bundle (a,b) where
   type Unbundled  domain (a,b) = (Signal domain a, Signal domain b)
   bundle (x,y)  = liftA2 (,) x y
   unbundle xy   = (fst <$> xy, snd <$> xy)
+
 mealy' :: Reset reset domain -> Clock clk domain 
        -> (s -> i -> (s,o)) -> s -> Signal domain i -> Signal domain o
 mealy' res clk f iS = \i -> let (s',o) = unbundle $ f <$> s <*> i
@@ -690,7 +691,68 @@ When clock and reset lines were implicitly routed by the CLaSH compiler, there w
 Meta-stability-safety "guarantees" of CLaSH's type-system were based on the uniqueness of clock and reset lines.
 But with explicit clock and reset lines, a user can (accidentally) circumvent these safety checks.
 
+That is, it is now possible to have two clock lines with the same type, but with different values, meaning that it would be possible to connect two components to separate clock lines without the type system complaining, and thus making it possible to introduce accidental meta-stability.
+
+So there are 4 different reset and clock lines:
+
+```haskell
+Reset Asynchronous domain
+Reset Synchronous domain
+Clock Original domain
+Clock Derived domain
+```
+
+We will go over each of them, and determine whether having two variables of their type in scope is potentially dangerous.
+
+  * Reset sitiation 1.
+    ```haskell
+    f :: Reset Asynchronous domain -> Reset Asynchronous domain -> ... 
+    f x y = ...
+    ```
+    This is potentially dangerous, because although `x` and `y` belong to the same `domain` according to their type, there is no guarantee that they actually have the same source. This means that one component can enter its reset state asynchronously with respect to the other, thus potentially introducing meta-stability.
+
+  * Reset situation 2.
+    ```haskell
+    f :: Reset Synchronous domain -> Reset Asynchronous domain -> ... 
+    f x y = ...
+    ```
+    This is potentially dangerous, because although `x` and `y` belong to the same `domain` according to their type, there is no guarantee that they actually have the same source. This means that if a component `g` connected to reset line `y`, which feeds data to component `h` (connect to reset `x`), asynchronously enters a reset state; then component `h` might go into a meta-stable state. 
+
+  * Reset situation 3.
+    ```haskell
+    f :: Reset Synchronous domain -> Reset Synchronous domain -> ... 
+    f x y = ...
+    ```
+    There is no problem with `f`, because even though `x` and `y` can have different values, components connected to these reset lines are reset _synchronously_, and there is no chance of meta-stability.  
 We need to add some no-shadowing checks to the CLaSH compiler, so that during synthesis we get errors/warnings if there are two variables that represent the same clock/reset line.
+
+  * Clock situation 1.
+    ```haskell
+    f :: Clock Original domain -> Clock Original domain -> ... 
+    f x y = ...
+    ```
+    This is potentially dangerous, because although `x` and `y` belong to the same `domain` according to their type, there is no guarantee that they actually have the same source.
+    We can thus have components operating at two different clock rates without the compiler warning us that we  have place a clock domain synchroniser between the components.
+    This is clearly a dangerous potential source of meta-stability.
+
+  * Clock situation 2.
+    ```haskell
+    f :: Clock Derived domain -> Clock Original domain -> ... 
+    f x y = ...
+    ```
+    There is no danger here, because the derived clock, `x`, is a gated version of `y`, and thus both lines are operating at the same frequency.
+
+  * Clock situation 3.
+    ```haskell
+    f :: Clock Derived domain -> Clock Derived domain -> ... 
+    f x y = ...
+    ```
+    There is no danger here, because `x` and `y` are both gated version of a master clock, meaning both are operating at the same frequency.
+
+The no-shadowing rules are hence as follows:
+
+* If there is an `Asychronous` reset line in scope for a certain domain, it must be the only reset line in scope for that domain.
+* If there is an `Original` clock line in scope for a certain domain, there can be no other `Original` clock lines in scope for that domain.
 
 # Appendix A: complete definitions
 
