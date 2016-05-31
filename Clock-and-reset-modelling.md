@@ -636,7 +636,7 @@ mealy = mealy' ?res ?clk
 
 type System = 'Domain "system" 1000
 systemClock = Clock @System (pure True)
-systemReset = Async @System (True :- False :- pure True)
+systemReset = Async @System (False :- pure True)
 
 simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) 
                    => Signal System a -> Signal System b)
@@ -1040,7 +1040,7 @@ mealy = mealy' ?res ?clk
 
 type System = 'Domain "system" 1000
 systemClock = Clock @System (pure True)
-systemReset = Async @System (True :- False :- pure True)
+systemReset = Async @System (False :- pure True)
 
 simulate :: ((?res :: Reset Asynchronous System, ?clk :: Clock Original System) 
                    => Signal System a -> Signal System b)
