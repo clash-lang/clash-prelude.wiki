@@ -378,7 +378,7 @@ But when we use `showX`, we see:
 "[X,True,True,True,Tr"
 ```
 
-Also, by starting the interactive interpreter with the `-interactive-print=Signal.printX` flag, the default printing behaviour is to use `showX` instead of `show`:
+Also, by starting the interactive interpreter with the `-interactive-print=ShowX.printX` flag, the default printing behaviour is to use `showX` instead of `show`:
 
 ```
 *Signal> take 5 $ toList $ delay (pure True)
