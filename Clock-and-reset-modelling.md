@@ -538,7 +538,7 @@ Now, there a some potential pitfalls with explicit reset-lines:
       * They introduce propagation delays in the data-paths
       * They need an active flank of the clock to bring a memory element in a known reset state, and so do not play well with clock gating.
 
-__I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`. Until now, I haven't been able to think of one.__
+__I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`.__
 
 ***
 ### 2.3.2 Best solution (so far)
@@ -753,6 +753,8 @@ The no-shadowing rules are hence as follows:
 
 * If there is an `Asychronous` reset line in scope for a certain domain, it must be the only reset line in scope for that domain.
 * If there is an `Original` clock line in scope for a certain domain, there can be no other `Original` clock lines in scope for that domain.
+
+Finally, all the `Clock` arguments of the `topEntity` must be of kind `Original` so as not to "trick" the above no-shadowing rules.
 
 # Appendix A: complete definitions
 
