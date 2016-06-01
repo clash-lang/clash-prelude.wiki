@@ -459,7 +459,7 @@ unsafeSynchronizer @System @VGA :: Signal System a -> Signal VGA a
 ***
 ### 2.2.2 Clock gating
 
-Using this new definition for `SClock` and `register`, clock gating can now simply be implemented as:
+Using this new definition for `Clock` and `register`, clock gating can now simply be implemented as:
 
 ```haskell
 clockGate :: Clock clk domain -> Signal domain Bool -> Clock Derived domain
