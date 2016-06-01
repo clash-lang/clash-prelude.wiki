@@ -550,7 +550,7 @@ So we must be able to distinguish two asynchronous reset lines from each other, 
 ***
 ### 2.3.2 Best solution (so far)
 
-The presented solution annotates both synchronous and asynchronous resets with their (clock) domain. Then, using the no-shadowing policy described in [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets), we ensure that there can only ever be one asynchronous reset-line belonging to a certain clock domain.
+The presented solution annotates both synchronous and asynchronous resets with their (clock) domain. Then, using the no-shadowing policy described in [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets), we ensure that there can only ever be one asynchronous reset-line belonging to a certain clock domain, ensuring that reset assertion can never accidentally introduce meta-stability.
 
 So we define reset lines by:
 
