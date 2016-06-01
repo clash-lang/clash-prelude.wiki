@@ -519,7 +519,7 @@ The deficiencies of 0.6 that haven't been dealt with so far are all related to e
 ***
 ### 2.3.1 Pitfalls 
 
-Now, there a some potential pitfalls with explicit reset-lines:
+_The following are just some random thoughts/concerns with regards to reset lines_
 
 1. Until now, time step 0 (zero), has always been defined as the clock cycle on which the component comes out of reset. 
   However, with user-controllable resets, it is not like we are "resetting time", whenever the reset is asserted. Consequently, there are two options:
@@ -541,11 +541,18 @@ Now, there a some potential pitfalls with explicit reset-lines:
 __I would like to find a solution where we can use asynchronous resets, and completely avoid accidental meta-stability, i.e. reset domains must be explicitly crossed using something similar to `unsafeSynchronise`.__
 
 ***
+__CONCLUSION__
+
+A synchronous reset is linked to a certain clock (domain), meaning a synchronous reset domain and a clock domain are the same thing. So this means that reset domain crossing is already handled by `unsafeSynchronise`.
+The problem is asynchronous resets, as they operate independently from any clock. 
+So we must be able to distinguish two asynchronous reset lines from each other, and this is a problem because no matter how we annotate reset lines at the type level, two reset lines with equal reset types can have different values and hence introduce meta-stability.
+
+***
 ### 2.3.2 Best solution (so far)
 
-In combination with the idea described in [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets), the following "solves" the problems described in the previous section.
+The presented solution annotates both synchronous and asynchronous resets with their (clock) domain. Then, using the no-shadowing policy described in [Section 3.](https://github.com/clash-lang/clash-prelude/wiki/Clock-and-reset-modelling/#3-no-shadowing-policy-for-clocks-and-resets), we ensure that there can only ever be one asynchronous reset-line belonging to a certain clock domain.
 
-We define reset lines using:
+So we define reset lines by:
 
 ```haskell
 data ResetKind = Synchronous | Asynchronous
@@ -606,7 +613,7 @@ toSyncReset :: Signal domain Bool -> Reset Synchronous domain
 toSyncReset r = Sync r
 ```
 
-Prefix the conversion functions for asynchronous resets with the word _unsafe_ is hopefully a good enough measure to prevent accidental meta-stability by misuse of asynchronous reset lines.
+Prefixing the conversion functions for asynchronous resets with the word _unsafe_ is hopefully a good enough measure to prevent accidental meta-stability by misuse of asynchronous reset lines.
 
 We can now finally define a reset synchroniser using the "unsafe" methods:
 
@@ -754,7 +761,9 @@ The no-shadowing rules are hence as follows:
 * If there is an `Asychronous` reset line in scope for a certain domain, it must be the only reset line in scope for that domain.
 * If there is an `Original` clock line in scope for a certain domain, there can be no other `Original` clock lines in scope for that domain.
 
-Finally, all the `Clock` arguments of the `topEntity` must be of kind `Original` so as not to "trick" the above no-shadowing rules.
+Also, all the `Clock` arguments of the `topEntity` must be of kind `Original` so as not to "trick" the above no-shadowing rules.
+
+Finally, the no-shadowing error can be turned into a no-shadowing warning using a command-line flag; just in case a developer _really_ wants to have more than 1 asynchronous reset line per clock domain.
 
 # Appendix A: complete definitions
 
